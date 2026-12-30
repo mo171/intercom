@@ -1,6 +1,14 @@
 "use client";
 
-import { HouseIcon, InboxIcon, type LucideIcon } from "lucide-react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import {
+  BookOpenIcon,
+  CreditCardIcon,
+  HouseIcon,
+  InboxIcon,
+  type LucideIcon,
+  UsersIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -10,45 +18,41 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import { type AppRoute, routes } from "@/lib/routes";
+import {
+  allowedSections,
+  type DashboardSectionKey,
+} from "@/lib/dashboard-sections";
+import { orpc } from "@/lib/orpc/client";
 
-type NavItem = {
-  title: string;
-  href: AppRoute;
-  icon: LucideIcon;
-  isActive: (pathname: string) => boolean;
+const icons: Record<DashboardSectionKey, LucideIcon> = {
+  home: HouseIcon,
+  knowledge: BookOpenIcon,
+  inbox: InboxIcon,
+  billing: CreditCardIcon,
+  team: UsersIcon,
 };
 
-const items: readonly NavItem[] = [
-  {
-    title: "Home",
-    href: routes.dashboard,
-    icon: HouseIcon,
-    isActive: (pathname) => pathname === routes.dashboard,
-  },
-  {
-    title: "Inbox",
-    href: routes.inbox,
-    icon: InboxIcon,
-    isActive: (pathname) =>
-      pathname === routes.inbox || pathname.startsWith(`${routes.inbox}/`),
-  },
-];
-
+/** Only the sections the member's permissions open (PRD T-5). */
 export function NavMain() {
   const pathname = usePathname();
+  const { permissions } = useSuspenseQuery(
+    orpc.member.getCurrent.queryOptions(),
+  ).data;
+  const items = allowedSections(permissions);
 
   return (
     <SidebarGroup>
       <SidebarGroupContent>
-        <SidebarMenu>
+        <SidebarMenu className="gap-1.5">
           {items.map((item) => {
-            const active = item.isActive(pathname);
+            const active = item.matches(pathname);
+            const Icon = icons[item.key];
             return (
               <SidebarMenuItem key={item.href}>
                 <SidebarMenuButton
                   tooltip={item.title}
                   isActive={active}
+                  className="h-10 gap-3 px-3 text-sm group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0! data-active:bg-brand/10 [&_svg]:size-5 data-active:[&_svg]:text-brand group-data-[collapsible=icon]:[&>span:last-child]:sr-only"
                   render={
                     <Link
                       href={item.href}
@@ -56,7 +60,7 @@ export function NavMain() {
                     />
                   }
                 >
-                  <item.icon />
+                  <Icon />
                   <span>{item.title}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>

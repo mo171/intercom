@@ -1,16 +1,13 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { routes } from "@/lib/routes";
-
-function titleFor(pathname: string): string {
-  if (pathname === routes.inbox || pathname.startsWith(`${routes.inbox}/`)) {
-    return "Inbox";
-  }
-  return "Home";
-}
+import { sectionFor } from "@/lib/dashboard-sections";
 
 export function PageTitle() {
   const pathname = usePathname();
-  return <p className="text-base font-medium">{titleFor(pathname)}</p>;
+  return (
+    <p className="text-sm font-medium tracking-[-0.01em]">
+      {sectionFor(pathname)?.title ?? "Home"}
+    </p>
+  );
 }
