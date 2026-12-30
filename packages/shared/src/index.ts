@@ -5,6 +5,7 @@ export * from "./errors";
 export * from "./permissions";
 export * from "./schemas/workspace";
 export * from "./schemas/team";
+export * from "./schemas/auth";
 export * from "./schemas/widget";
 export * from "./schemas/source";
 export * from "./schemas/conversation";
