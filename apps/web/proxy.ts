@@ -1,40 +1,70 @@
-import type { NextRequest } from "next/server";
-import { auth } from "@/lib/auth/server";
-import { routes } from "@/lib/routes";
+import { getWidgetAllowedDomains } from "@movindesk/db";
+import { withAuth } from "@kinde-oss/kinde-auth-nextjs/middleware";
+import { NextResponse, type NextRequest } from "next/server";
+import { DEVELOPMENT_HOSTS } from "@/lib/visitor/development-hosts";
 
-const SESSION_VERIFIER_PARAM = "neon_auth_session_verifier";
+const WIDGET_PATH = /^\/widget\/([^/]+)/;
 
-const neonAuthProxy = auth.middleware({ loginUrl: routes.signIn });
-
-// Fast signed-in check. Verification and workspace gates live in the layouts
-// and `ownerProcedure`. The SDK redirects every matched path without a session,
-// so the matcher lists only protected routes, plus the home page when Neon
-// returns there with a session verifier after Google or a magic link (it drops
-// our callbackURL while the branch has no trusted origins).
-export default async function proxy(request: NextRequest) {
-  const response = await neonAuthProxy(request);
-  const location = response.headers.get("location");
-  const exchangedOnHome =
-    request.nextUrl.pathname === routes.home &&
-    request.nextUrl.searchParams.has(SESSION_VERIFIER_PARAM) &&
-    location !== null &&
-    new URL(location, request.url).pathname === routes.home;
-  if (exchangedOnHome) {
-    response.headers.set(
-      "location",
-      new URL(routes.dashboard, request.url).toString(),
-    );
+function frameAncestors(allowedDomains: readonly string[] | null): string {
+  const hosts = allowedDomains
+    ? [...new Set([...allowedDomains, ...DEVELOPMENT_HOSTS])]
+    : [];
+  if (hosts.length === 0) {
+    return "frame-ancestors 'none'";
   }
+  const sources = hosts.flatMap((domain) => [
+    `http://${domain}`,
+    `https://${domain}`,
+    `http://${domain}:*`,
+    `https://${domain}:*`,
+  ]);
+  return `frame-ancestors ${sources.join(" ")}`;
+}
+
+// The widget iframe is public: no auth, only a per-workspace frame-ancestors
+// policy so it renders only inside the workspace's allowed domains.
+async function widgetProxy(workspaceId: string): Promise<NextResponse> {
+  const allowedDomains = await getWidgetAllowedDomains(workspaceId);
+  const response = NextResponse.next();
+  response.headers.set(
+    "Content-Security-Policy",
+    frameAncestors(allowedDomains),
+  );
   return response;
+}
+
+const RPC_PATH = "/rpc";
+
+// Set by the Kinde SDK at sign-in. Widget visitors never have one.
+const KINDE_REFRESH_COOKIE = "refresh_token";
+
+// Kinde sends signed-out requests to its hosted login and refreshes
+// near-expiry tokens. Workspace and permission gates live in the layouts and
+// the oRPC procedures. The matcher lists only protected pages, the widget, and
+// the RPC endpoint.
+export default async function proxy(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+  const widget = pathname.match(WIDGET_PATH);
+  if (widget?.[1]) {
+    return widgetProxy(widget[1]);
+  }
+  if (pathname === RPC_PATH || pathname.startsWith(`${RPC_PATH}/`)) {
+    // A dashboard tab calls RPCs for hours without navigating, so the access
+    // token is refreshed here too. As a public path, a missing or unrefreshable
+    // session passes through and the procedures answer with a typed UNAUTHORIZED.
+    if (!request.cookies.has(KINDE_REFRESH_COOKIE)) {
+      return NextResponse.next();
+    }
+    return withAuth(request, { publicPaths: [RPC_PATH] });
+  }
+  return withAuth(request, { isReturnToCurrentPage: true });
 }
 
 export const config = {
   matcher: [
     "/dashboard/:path*",
     "/auth/welcome",
-    {
-      source: "/",
-      has: [{ type: "query", key: "neon_auth_session_verifier" }],
-    },
+    "/widget/:path*",
+    "/rpc/:path*",
   ],
 };
