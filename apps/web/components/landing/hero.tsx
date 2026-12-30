@@ -1,5 +1,6 @@
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { kindeRoutes } from "@/lib/kinde/urls";
+import { routes } from "@/lib/routes";
 import { hero } from "./content";
 import { TrustRow } from "./trust-row";
 
@@ -31,7 +32,7 @@ export function Hero() {
         size="cta"
         className="animate-reveal-pulse [animation-delay:0.4s] motion-reduce:animate-none"
         nativeButton={false}
-        render={<a href={kindeRoutes.register} />}
+        render={<Link href={routes.signUp} />}
       >
         {hero.ctaLabel}
       </Button>

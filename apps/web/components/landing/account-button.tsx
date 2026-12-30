@@ -4,7 +4,7 @@ import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
-import { kindeRoutes } from "@/lib/kinde/urls";
+import { routes } from "@/lib/routes";
 import { dashboard, signInLabel, signUpLabel } from "./content";
 
 export function AccountButton({
@@ -42,7 +42,7 @@ export function AccountButton({
         className={className}
         style={style}
         nativeButton={false}
-        render={<a href={kindeRoutes.login} onClick={onNavigate} />}
+        render={<Link href={routes.signIn} onClick={onNavigate} />}
       >
         {signInLabel}
       </Button>
@@ -52,7 +52,7 @@ export function AccountButton({
         className={className}
         style={style}
         nativeButton={false}
-        render={<a href={kindeRoutes.register} onClick={onNavigate} />}
+        render={<Link href={routes.signUp} onClick={onNavigate} />}
       >
         {signUpLabel}
       </Button>
