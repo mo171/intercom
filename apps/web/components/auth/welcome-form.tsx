@@ -22,7 +22,7 @@ import { kindeRoutes } from "@/lib/kinde/urls";
 import { orpc } from "@/lib/orpc/client";
 import { AuthHeading, FormAlert, SubmitButton } from "./auth-ui";
 
-export function WelcomeForm() {
+export function WelcomeForm({ email }: { email: string | null }) {
   const router = useRouter();
   const form = useForm<CreateWorkspaceInput>({
     resolver: zodResolver(createWorkspaceSchema),
@@ -74,7 +74,14 @@ export function WelcomeForm() {
           <SubmitButton pending={pending}>Continue</SubmitButton>
         </Field>
         <FieldDescription className="text-center">
-          Not you?{" "}
+          {email ? (
+            <>
+              Signed in as{" "}
+              <span className="wrap-break-word text-foreground">{email}</span>
+              .{" "}
+            </>
+          ) : null}
+          Joining a team with a different email?{" "}
           <Button
             variant="link"
             className="h-auto p-0 text-sm font-normal text-foreground underline"
