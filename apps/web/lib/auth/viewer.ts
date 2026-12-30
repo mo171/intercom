@@ -5,7 +5,7 @@ import { isDefinedError, safe } from "@orpc/client";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { getKindeSession } from "@/lib/kinde/session";
-import { kindeRoutes, signInToOrganizationUrl } from "@/lib/kinde/urls";
+import { signInToOrganizationUrl } from "@/lib/kinde/urls";
 import { serverClient } from "@/lib/orpc/server";
 import { routes } from "@/lib/routes";
 
@@ -71,7 +71,7 @@ export const getViewer = cache(async (): Promise<Viewer> => {
 function destinationFor(viewer: Viewer): string {
   switch (viewer.status) {
     case "signed-out":
-      return kindeRoutes.login;
+      return routes.signIn;
     case "wrong-workspace":
       return viewer.signInUrl;
     case "needs-workspace":

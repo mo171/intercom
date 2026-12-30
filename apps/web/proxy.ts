@@ -1,6 +1,7 @@
 import { getWidgetAllowedDomains } from "@movindesk/db";
 import { withAuth } from "@kinde-oss/kinde-auth-nextjs/middleware";
 import { NextResponse, type NextRequest } from "next/server";
+import { routes } from "@/lib/routes";
 import { DEVELOPMENT_HOSTS } from "@/lib/visitor/development-hosts";
 
 const WIDGET_PATH = /^\/widget\/([^/]+)/;
@@ -38,7 +39,7 @@ const RPC_PATH = "/rpc";
 // Set by the Kinde SDK at sign-in. Widget visitors never have one.
 const KINDE_REFRESH_COOKIE = "refresh_token";
 
-// Kinde sends signed-out requests to its hosted login and refreshes
+// Signed-out requests go to our sign-in page, and Kinde refreshes
 // near-expiry tokens. Workspace and permission gates live in the layouts and
 // the oRPC procedures. The matcher lists only protected pages, the widget, and
 // the RPC endpoint.
@@ -57,7 +58,10 @@ export default async function proxy(request: NextRequest) {
     }
     return withAuth(request, { publicPaths: [RPC_PATH] });
   }
-  return withAuth(request, { isReturnToCurrentPage: true });
+  return withAuth(request, {
+    isReturnToCurrentPage: true,
+    loginPage: routes.signIn,
+  });
 }
 
 export const config = {
