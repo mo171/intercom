@@ -8,12 +8,16 @@
   "scripts": {
     "dev": "pnpm --filter @movindesk/web dev",
     "build": "pnpm --filter @movindesk/web build",
+    "functions:plan:dev": "neon config plan --project-id young-violet-71029209 --branch br-muddy-hall-bry5rc5l --env apps/web/.env.local",
+    "functions:deploy:dev": "neon deploy --project-id young-violet-71029209 --branch br-muddy-hall-bry5rc5l --env apps/web/.env.local --no-env-pull",
+    "realtime:deploy:dev": "pnpm --filter @movindesk/realtime deploy:dev",
     "lint": "pnpm -r lint",
     "typecheck": "pnpm -r typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "@neon/config": "1.8.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.3.6",
     "eslint-config-prettier": "^10.1.8",
