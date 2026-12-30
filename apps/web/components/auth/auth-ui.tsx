@@ -32,9 +32,11 @@ export function FormAlert({ message }: { message: string | null }) {
 
 export function SubmitButton({
   pending,
+  disabled = pending,
   children,
 }: {
   pending: boolean;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -42,7 +44,7 @@ export function SubmitButton({
       type="submit"
       variant="form-primary"
       size="field"
-      disabled={pending}
+      disabled={disabled}
       aria-busy={pending}
     >
       {pending ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
