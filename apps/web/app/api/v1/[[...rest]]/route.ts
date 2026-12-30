@@ -6,15 +6,20 @@ import { onError } from "@orpc/server";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
 import { router } from "@/lib/orpc/router";
 
-// Mounted under /api/v1 so it never shadows Neon Auth's /api/auth proxy.
+// The agent's pipeline runs in after() and shares this limit.
+export const maxDuration = 300;
+
+// Mounted under /api/v1 so it never shadows Kinde's /api/auth routes.
 const prefix = "/api/v1";
+
+const errorStatusMap = { ...COMMON_ERROR_STATUS_MAP, ...ERROR_STATUS };
 
 const generator = new OpenAPIGenerator({
   converters: [new ZodToJsonSchemaConverter()],
 });
 
 const handler = new OpenAPIHandler(router, {
-  errorStatusMap: { ...COMMON_ERROR_STATUS_MAP, ...ERROR_STATUS },
+  errorStatusMap,
   interceptors: [
     onError((error) => {
       console.error(error);
@@ -26,6 +31,7 @@ const handler = new OpenAPIHandler(router, {
       docsPath: "/docs",
       spec: () =>
         generator.generate(router, {
+          errorStatusMap,
           base: {
             info: { title: "MovinDesk API", version: "0.1.0" },
             servers: [{ url: prefix }],
