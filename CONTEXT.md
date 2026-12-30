@@ -7,16 +7,32 @@ MovinDesk lets a business put a chat widget on its website, where visitors talk 
 ### People and tenancy
 
 **Workspace**:
-The space that holds one business's knowledge, widget, and conversations. Created automatically when an owner signs up.
+The space that holds one business's knowledge, widget, and conversations. Created when an owner completes first-run setup after signing up. Kinde calls this an organization; that word stays inside Kinde adapter code.
 _Avoid_: Organization, tenant, account, company
 
 **Member**:
-A person with access to a workspace's dashboard. In v1 every workspace has exactly one member: its owner.
+A person with access to a workspace's dashboard. A workspace has many members, a person belongs to one workspace, and each member has one role.
 _Avoid_: User, teammate, staff, operator
 
 **Owner**:
-The member who signed up and created the workspace.
+A member with the owner role: the person who created the workspace, and anyone an owner made an owner. Every workspace has at least one owner.
 _Avoid_: Admin, business user
+
+**Role**:
+A named set of permissions given to a member: owner or support. Roles are for assigning access, never for checking it.
+_Avoid_: Level, group, position
+
+**Permission**:
+A single thing a member may do, such as replying to conversations. Every server check asks for a permission, never a role.
+_Avoid_: Scope, privilege, right
+
+**Support** (role):
+A role that can read and reply to conversations and use reply suggestions.
+_Avoid_: Agent, staff, operator
+
+**Invitation**:
+An owner's offer of the support role in the workspace to an email address. It's accepted when the invited person signs in with that email.
+_Avoid_: Invite link, request, signup link
 
 **Visitor**:
 An anonymous person talking to a workspace through the widget on the business's website. Never logs in.
@@ -53,7 +69,7 @@ The AI that replies to visitors on behalf of a workspace, using only that worksp
 _Avoid_: Bot, assistant, AI, chatbot
 
 **Agent off**:
-The condition of a workspace in which the agent doesn't reply at all, and the widget works as plain live chat. It applies when the owner switches the agent off, or when the knowledge base has no ready sources.
+The condition of a workspace in which the agent doesn't reply at all, and the widget works as plain live chat. It applies when the knowledge base has no ready sources.
 _Avoid_: Paused, disabled, manual mode
 
 **Handoff**:
@@ -91,3 +107,25 @@ _Avoid_: Docs, documents, training data, help center
 **Source**:
 A single item in the knowledge base: an uploaded file, or a piece of text typed directly into the dashboard.
 _Avoid_: Document, file, upload, article
+
+### Plans and usage
+
+**Plan**:
+What a workspace has bought: Free or Pro. It decides which features are available and how much of them is included.
+_Avoid_: Tier, subscription, package
+
+**Entitlement**:
+What a workspace's plan allows right now, such as reply suggestions and how many AI replies are left this billing cycle.
+_Avoid_: Quota, limit, feature flag
+
+**AI reply**:
+An answer the agent gives a visitor from the knowledge base. It is the metered unit: only a completed answer counts. Declines, small talk, handoffs, and failures don't. On Free there is a monthly maximum. On Pro, replies past the included amount are billed.
+_Avoid_: Bot message, AI message
+
+**Reply suggestion**:
+A draft reply the AI writes for a member in an open conversation. It goes only to that member, who edits it and sends it like any reply. The visitor never sees it. It is unmetered and only on Pro.
+_Avoid_: Suggested reply, AI draft
+
+**Usage ledger**:
+The app's own record of billable events, one row per visitor message the agent answers. Only AI replies that finished successfully count. It is the source for what is reported to billing.
+_Avoid_: Usage log, meter, counter
