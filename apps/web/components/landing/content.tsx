@@ -8,9 +8,7 @@ export type TrustLogo = { label: string; icon: ReactNode };
 
 export type Stat = {
   glyph: string;
-  value: number;
-  suffix: string;
-  decimals: number;
+  value: string;
   label: string;
 };
 
@@ -62,30 +60,22 @@ export const authShowcase = {
 export const stats: Stat[] = [
   {
     glyph: "<",
-    value: 10,
-    suffix: " min",
-    decimals: 0,
+    value: "10 min",
     label: "From sign-up to live widget",
   },
   {
     glyph: "%",
-    value: 100,
-    suffix: "%",
-    decimals: 0,
+    value: "100%",
     label: "Of messages classified first",
   },
   {
     glyph: "*",
-    value: 24,
-    suffix: "/7",
-    decimals: 0,
+    value: "24/7",
     label: "Answers for your visitors",
   },
   {
     glyph: "#",
-    value: 1,
-    suffix: "",
-    decimals: 0,
+    value: "1",
     label: "Snippet to paste on your website",
   },
 ];

@@ -11,7 +11,7 @@ const stack = ["z-1", "z-2", "z-4"];
 
 export function TrustRow() {
   return (
-    <AvatarGroup className="group/trust mb-[clamp(16px,2.5vh,26px)] animate-reveal items-center -space-x-[calc(var(--trust-size)*0.42)] [--trust-size:clamp(36px,4.5vw,42px)] [animation-delay:0.05s] *:data-[slot=avatar]:ring-0 motion-reduce:animate-none max-xs:[--trust-size:34px] [@media(max-height:700px)]:mb-3">
+    <AvatarGroup className="group/trust mb-[clamp(16px,2.5vh,26px)] items-center -space-x-[calc(var(--trust-size)*0.42)] [--trust-size:clamp(36px,4.5vw,42px)] *:data-[slot=avatar]:ring-0 max-xs:[--trust-size:34px] [@media(max-height:700px)]:mb-3">
       {trust.logos.map((logo, i) => (
         <Avatar
           key={logo.label}

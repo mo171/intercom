@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { backgroundVideoUrl } from "./content";
 import { MediaQueryGate } from "./media-query-gate";
 
@@ -28,6 +29,7 @@ export function BackgroundVideo({
 
 function LoopingVideo() {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState(false);
 
   // Started from here instead of `autoPlay`, so it never moves for visitors
   // who prefer reduced motion, not even for a frame.
@@ -43,6 +45,8 @@ function LoopingVideo() {
       }
     };
     sync();
+    // A cached video can have its first frame before React attaches onLoadedData.
+    if (reducedMotion.matches || video.readyState >= 2) setReady(true);
     reducedMotion.addEventListener("change", sync);
     return () => reducedMotion.removeEventListener("change", sync);
   }, []);
@@ -50,7 +54,11 @@ function LoopingVideo() {
   return (
     <video
       ref={videoRef}
-      className="pointer-events-none absolute inset-0 size-full object-cover"
+      onLoadedData={() => setReady(true)}
+      className={cn(
+        "pointer-events-none absolute inset-0 size-full object-cover transition-opacity duration-1000 ease-out motion-reduce:transition-none",
+        !ready && "opacity-0",
+      )}
       muted
       loop
       playsInline

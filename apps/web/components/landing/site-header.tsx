@@ -33,13 +33,13 @@ export function SiteHeader() {
   return (
     <header
       data-past={past || undefined}
-      className="group/header pointer-events-none fixed inset-x-[clamp(14px,3vw,32px)] top-[clamp(16px,2.4vh,28px)] z-60 mx-auto flex max-w-[760px] shrink-0 animate-slide-down items-center justify-between gap-[clamp(18px,2.8vw,28px)] *:pointer-events-auto motion-reduce:animate-none nav:justify-center"
+      className="group/header pointer-events-none fixed inset-x-[clamp(14px,3vw,32px)] top-[clamp(16px,2.4vh,28px)] z-60 mx-auto flex max-w-[760px] items-center justify-between gap-[clamp(18px,2.8vw,28px)] *:pointer-events-auto nav:grid nav:grid-cols-[auto_1fr_auto] lg:max-w-[1000px] lg:grid-cols-[1fr_auto_1fr]"
     >
       <Link
         href="/"
         aria-label="MovinDesk home"
         className={cn(
-          "grid size-12 shrink-0 place-items-center rounded-full bg-white text-black shadow-soft transition-transform duration-300 ease-out-expo outline-none hover:scale-104 focus-visible:ring-3 focus-visible:ring-white/50 nav:size-[clamp(40px,4.4vw,46px)]",
+          "grid size-12 shrink-0 place-items-center rounded-full bg-white text-black shadow-soft transition-transform duration-300 ease-out-expo outline-none hover:scale-104 focus-visible:ring-3 focus-visible:ring-white/50 nav:size-[clamp(40px,4.4vw,46px)] lg:justify-self-end",
           pillEdge,
         )}
       >
@@ -49,7 +49,7 @@ export function SiteHeader() {
       <nav
         aria-label="Main"
         className={cn(
-          "hidden h-[clamp(44px,5.2vw,48px)] max-w-[470px] flex-1 items-center justify-between rounded-full bg-white px-2 py-1 shadow-soft nav:flex",
+          "hidden h-[clamp(44px,5.2vw,48px)] w-[390px] items-center justify-between rounded-full bg-white px-2 py-1 shadow-soft nav:flex lg:w-[444px]",
           pillEdge,
         )}
       >
@@ -68,7 +68,10 @@ export function SiteHeader() {
         ))}
       </nav>
 
-      <AccountButton className="hidden nav:inline-flex" />
+      {/* Shown once the session is known. Its column keeps the nav in place. */}
+      <div className="hidden items-center gap-[clamp(18px,2.8vw,28px)] nav:flex lg:justify-self-start">
+        <AccountButton className="animate-appear-in-place motion-reduce:animate-none" />
+      </div>
 
       <MobileMenu currentHref={currentHref} />
     </header>
