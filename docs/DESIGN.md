@@ -150,7 +150,19 @@ All animations are Tailwind theme tokens (`--animate-*` with `@keyframes` inside
 | `animate-overlay-in` | Fade in                                       | 0.28s    | Mobile menu backdrop |
 | `animate-menu-in`    | Fade in from 12px above, scale 0.97           | 0.38s    | Mobile menu sheet    |
 
-**Choreography.** The landing page shows once it's complete. A black curtain with the logo (`PageCurtain`) covers it until the video's first frame, the fonts and the header are there, then fades once in 0.45s. Nothing below it animates in: a section that fades up while someone scrolls to it reads as a flicker. No count-ups, blur, loops or overshoot. The auth pages keep their short stagger.
+**Landing page.** Quiet on purpose. The CSS is in `globals.css`, under "Landing page motion".
+
+| What           | Motion                                                                                                                                          |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opening        | A black curtain (`PageCurtain`) waits for the video, fonts and header, then fades while the first screen rises 16px                             |
+| Scrolling      | Blocks (`data-reveal`) ease up 20px once as they come into view, in 0.7s, with a 90ms delay for the second card in a row (`--late`)             |
+| Header         | The three dots travel to the section on screen, a soft highlight follows the pointer (`nav-pill.tsx`), and the logo's dots ripple once on hover |
+| Showcase tabs  | The line slides to the active tab. The windows stay put, and what's in them changes as one piece                                                |
+| Cards and rows | On hover, cards lift 4 to 6px with a stronger edge, and rows get a muted background. The FAQ arrow turns when it opens                          |
+
+- Nothing more than this. Word-by-word headlines, stacked cards, zooming scenes and parallax were tried and rejected.
+- Never switch this off for "fast" scrolling: a mouse wheel moves in quick bursts, so a speed limit turns it off for most people. Test with real wheel events.
+- No count-ups, blur, loops or overshoot. The auth pages keep their short stagger.
 
 **Rules**
 
@@ -251,21 +263,21 @@ The trust row is an `AvatarGroup` of `Avatar`s, each an `ink` ring (1px `ink-lin
 
 ### Landing components (`components/landing/`)
 
-| File                   | Role                                                                                    |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `content.tsx`          | All landing copy, links, stats, and the video URL. Change copy here only                |
-| `background-video.tsx` | Full-bleed muted, looping, inline video behind everything                               |
-| `site-header.tsx`      | Fixed header: logo disc, nav pill, sign in. The three dots follow the section on screen |
-| `mobile-menu.tsx`      | Burger and menu sheet (client component)                                                |
-| `hero.tsx`             | Trust row, headline, subhead, CTA                                                       |
-| `trust-row.tsx`        | Avatar group and trust pill                                                             |
-| `stats.tsx`            | Four stats                                                                              |
+| File                   | Role                                                                                                     |
+| ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `content.tsx`          | All landing copy, links, stats, and the video URL. Change copy here only                                 |
+| `background-video.tsx` | Full-bleed muted, looping, inline video behind everything                                                |
+| `site-header.tsx`      | Fixed header: logo disc, nav pill (`nav-pill.tsx`), sign in. The three dots follow the section on screen |
+| `mobile-menu.tsx`      | Burger and menu sheet (client component)                                                                 |
+| `hero.tsx`             | Trust row, headline, subhead, CTA                                                                        |
+| `trust-row.tsx`        | Avatar group and trust pill                                                                              |
+| `stats.tsx`            | Four stats                                                                                               |
 
 **Below the first screen**, in order: `showcase.tsx` (one conversation from both sides, in three scenarios), `steps.tsx` (setup in three steps, with a working accent picker), `team.tsx`, `pricing.tsx`, `questions.tsx` and `closing.tsx`. Their copy lives in `story-content.ts`.
 
 - Product scenes are built from the shadcn chat components (`Message`, `Bubble`, `Marker`, `Attachment`, `Trace`), not screenshots, so they follow the theme and stay sharp. Keep their wording the same as the app's.
 - Color still comes from the video: `Dusk` is a still of it, used behind the showcase and the closing call to action. Never put text on its bright upper half.
-- Blocks ease up 20px once as they scroll into view (`Reveal`, 0.7s, with a 90ms stagger inside a row). A product scene appears as one piece, never message by message.
+- Blocks ease up as they scroll into view (`data-reveal`, section 7). A product scene appears as one piece, never message by message.
 - In the dark theme, one band of light opens the pricing section: `Horizon`, the lit lower half of the video, in extra space above the headline. Keep it to that one section, and never put text on it.
 - Prices in `story-content.ts` must match the plans in Kinde.
 
