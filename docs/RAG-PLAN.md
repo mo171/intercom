@@ -1,6 +1,6 @@
 # RAG plan
 
-How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 4 are done; the rest isn't built yet.
+How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 5 are done; the rest isn't built yet.
 
 Labels used below: **Checked** was run or read for this plan. **Target** is a goal we haven't measured.
 
@@ -125,7 +125,16 @@ flowchart TD
 | Choose      | Reranker call, then a grading call      | One call scores and filters                                                   |
 | Answer      | Answers in part, or says "I don't know" | Decides first whether it can answer **all** of it. If not, no text is written |
 | Check       | Warns after the text was already shown  | Every number must exist in a passage before its sentence is shown             |
-| Model calls | 4, or 7–8 with a retry                  | 3, or 5 with a retry                                                          |
+| Model calls | 4, or 7–8 with a retry                  | 3, or 4 with a retry                                                          |
+
+**Was merging the steps safe?** Measured on December 31, 2026 with the same 20 search results for 40 questions:
+
+| After the search                        | Right passages kept | Typical time | Model calls |
+| --------------------------------------- | ------------------- | ------------ | ----------- |
+| Rank, grade and retry as separate steps | 35 of 35            | 1.74 s       | 85          |
+| One `choose` step                       | 35 of 35            | 0.88 s       | 45          |
+
+Both kept nothing for the 5 questions without an answer. On the backup model it was 34 and 35. Phase 6 repeats this on the bigger test set.
 
 **Rules that must hold**
 
@@ -139,8 +148,7 @@ flowchart TD
 
 Without SQL, search finds a few matching rows. It can't count or rank a whole file.
 
-- **Small tables** are given to the model whole, so "which lamp is cheapest?" works.
-- **Until phase 5** marks which tables are complete, "cheapest", "how many" and totals always hand off, because the model can't know whether it sees every row.
+- **Small tables** are given to the model whole and marked as complete, so "which lamp is cheapest?" works.
 - **Large tables:** lookups work ("price of S1042?"). Counting, ranking and totals hand off to a person until SQL arrives in version 2.
 
 ## 5. Tenancy and sign-in
@@ -192,23 +200,26 @@ Branches and departments look alike but are two different problems:
 
 ## 6. Files
 
-| Type                 | Now                      | Version 1                                               |
-| -------------------- | ------------------------ | ------------------------------------------------------- |
-| PDF                  | Works, tables kept whole | Add page limits, password message, scanned pages        |
-| Word (`.docx`)       | Works                    | Keep                                                    |
-| Markdown, text, HTML | Works                    | Handle other encodings                                  |
-| CSV                  | Works, with bugs         | Detect encoding and separator, group rows, keep headers |
-| TSV                  | Refused                  | Add                                                     |
-| Excel (`.xlsx`)      | Refused                  | Add: each sheet as a table                              |
-| PowerPoint (`.pptx`) | Refused                  | Add: slide titles, text, tables, notes                  |
-| Pictures (PNG, JPG)  | Described by a model     | Keep, plus a "copy the text" mode for scans             |
-| Pasted text          | Not supported            | Add. The website already has it                         |
-| `.doc`, `.xls`       | Refused                  | Refuse with "Save it as .docx or .xlsx"                 |
-| JSON, XML            | Refused                  | Later, if customers ask                                 |
+The RAG reads these (done). The website accepts them from phase 9.
 
-**Limits (starting values):** 10 MB per file (unchanged), 300 pages, 5,000 table rows, 40 pictures per file. Going over is never silent. The source shows a note such as "Read the first 5,000 rows".
+| Type                   | How it's read                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| PDF                    | Text and tables by page. Scanned pages are copied out by the vision model               |
+| Word (`.docx`)         | Headings, lists and tables                                                              |
+| Excel (`.xlsx`)        | Each visible sheet as a table. Hidden sheets are left out                               |
+| PowerPoint (`.pptx`)   | Slide titles, text, tables, pictures and speaker notes. Hidden slides are left out      |
+| CSV, TSV               | The separator and the encoding are found. Rows are grouped, with the column names again |
+| Markdown, text, HTML   | Any common encoding                                                                     |
+| Pictures (PNG, JPG)    | Described, or copied out in full when they are mostly text                              |
+| Pasted text            | With its title as a heading                                                             |
+| `.doc`, `.xls`, `.ppt` | Refused with "Save it as .docx"                                                         |
+| JSON, XML              | Later, if customers ask                                                                 |
 
-**Safety:** files are parsed in a separate process with a time and memory limit, so a broken or hostile file fails alone. Office files are checked for zip bombs.
+**Tables:** a spreadsheet of up to about 2,400 characters stays whole and is marked "complete", so "which is the cheapest?" can be answered from it. Pieces of a bigger one say they are only a part, and those questions go to a person.
+
+**Limits:** 10 MB per file, 300 pages, 5,000 table rows, 40 pictures or scanned pages, 1,000 passages. What is left out is written on the source, such as "Only the first 5,000 rows of prices were read."
+
+**Safety:** files are parsed in a separate process with a time limit, a memory limit (on Linux) and none of our keys, so a broken or hostile file fails alone. Office files are checked for zip bombs.
 
 **Indexing steps:** claim the source, download, read, split, scan for hidden instructions, embed, then swap old chunks for new ones in one transaction. A newer upload always wins. If the new version fails, the old one keeps answering. This also fixes the "old fact" bug.
 
@@ -369,7 +380,7 @@ Models, chunk size and thresholds are picked by these numbers. If the lighter Ge
 | 2   | **Shared Neon** (done)        | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone                                              |
 | 3   | **Tenancy and passes** (done) | The website signs 60-second passes, Neon enforces row rules, and the tests fail to get past the walls                                                       |
 | 4   | **Behaviour** (done)          | The flow in section 4, with handoffs and citations on or off                                                                                                |
-| 5   | **Files**                     | Every version 1 type works, bad files fail with clear reasons                                                                                               |
+| 5   | **Files** (done)              | Every version 1 type works, bad files fail with clear reasons, and a failed job is tried again                                                              |
 | 6   | **Quality and speed**         | Section 12 numbers reached, section 8 measured                                                                                                              |
 | 7   | **Docker**                    | Both services run locally in Docker, then on Cloud Run                                                                                                      |
 | 8   | **Website joins**             | Live chat, uploads, drafts and suggested questions run through the RAG. `/v1/suggest` and `/v1/suggested-questions` are built here, with their first caller |
@@ -461,10 +472,10 @@ sequenceDiagram
 
 Checked on the dev project: a file dropped into the bucket was being processed 1.4 seconds later, and calls without the secret were refused.
 
-### What to improve (phase 5)
+### What was improved, and what is left
 
-1. **No automatic retry.** Today a brief AI outage marks the file as failed and you must upload it again. The function answers "received" before doing the work, so Neon thinks it succeeded. Neon retries for up to 72 hours if the function reports a temporary failure, so it will report the real result.
-2. **Progress.** Show "Reading", "Indexing 40 of 120", and "Waiting for the AI limit" instead of only "Processing".
+1. **Retries (done).** The job now answers when the work is finished. If the AI or the database was briefly down, it answers `503`, and Neon delivers the file again after 1, 5, 15, 15 and 15 minutes. A bad file is never retried. The RAG remembers the passages it already embedded, so the next try continues.
+2. **Progress (phase 9).** Show "Reading", "Indexing 40 of 120", and "Waiting for the AI limit" instead of only "Processing".
 3. **Many files at once.** Each file is its own job, but they share one AI limit, so they take turns.
 4. **Stuck files** are cleared hourly now, not every 15 minutes. Retries make that rare.
 5. **A warning before leaving** the page while a file is still being sent.

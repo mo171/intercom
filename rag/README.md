@@ -66,7 +66,14 @@ evidence, so the team can always see where an answer came from.
 
 In MovinDesk's own database and bucket. The website creates a source and stores its file;
 `POST /v1/ingest` reads it, splits it, embeds the passages that changed, and swaps them in within one
-transaction. Every search takes a `Scope` (a workspace, and groups inside it), and there is no
+transaction. A failure that may pass (the AI is
+down) comes back with `retry: true`; anything the owner should know is in `notes`.
+
+It reads PDF (scans too), Word, Excel, PowerPoint, CSV, TSV, HTML, Markdown, text and pictures. PDF,
+Office, HTML and picture files are opened in a separate process with a time limit and no keys
+(`app/ingestion/sandbox.py`).
+
+Every search takes a `Scope` (a workspace, and groups inside it), and there is no
 search without one.
 
 The service signs in as `rag_service`, which can use the `chunks` and `sources` tables and nothing
@@ -88,7 +95,7 @@ workspace that the current transaction names.
 | ---------------- | --------------------------------------------------------------------------------- |
 | `app/api`        | The HTTP API                                                                      |
 | `app/graph`      | The steps above, and how they connect                                             |
-| `app/ingestion`  | Reading files (PDF, Word, HTML, CSV, Markdown, text, pictures) and splitting them |
+| `app/ingestion`  | Reading files and splitting them into passages |
 | `app/store`      | The database, the bucket, and whose documents may be searched                     |
 | `app/retrieval`  | The search step                                                                   |
 | `app/generation` | Model calls, evidence, and writing the answer sentence by sentence                |
