@@ -32,7 +32,7 @@ export function Section({
       )}
     >
       {horizon ? <Horizon /> : null}
-      <div className="flex max-w-2xl flex-col gap-4">
+      <div data-reveal className="flex max-w-2xl flex-col gap-4">
         <SectionHeadline id={`${id}-title`}>{headline}</SectionHeadline>
         {subhead ? (
           <p className="max-w-[56ch] text-base/relaxed text-pretty text-muted-foreground md:text-lg/relaxed">

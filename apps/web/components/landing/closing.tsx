@@ -14,9 +14,12 @@ export function Closing() {
       aria-labelledby="closing-title"
       className="px-[clamp(8px,2vw,24px)] pt-8"
     >
-      <div className="relative isolate mx-auto flex max-w-[1400px] flex-col items-center overflow-hidden rounded-3xl bg-black px-6 pt-[clamp(170px,26vw,360px)] pb-16 text-center text-white md:pb-24">
+      <div
+        data-reveal
+        className="group/reveal relative isolate mx-auto flex max-w-[1400px] flex-col items-center overflow-hidden rounded-3xl bg-black px-6 pt-[clamp(170px,26vw,360px)] pb-16 text-center text-white md:pb-24"
+      >
         {/* The artwork is bright at the top and black below, so the text starts under it. */}
-        <Dusk className="-z-10 h-[clamp(240px,40vw,560px)] mask-b-from-60% mask-b-to-100% object-top" />
+        <Dusk className="-z-10 h-[clamp(240px,40vw,560px)] mask-b-from-60% mask-b-to-100% object-top transition-[scale] duration-[1.6s] ease-out-expo group-data-[motion=waiting]/reveal:scale-108 motion-reduce:transition-none" />
         <h2
           id="closing-title"
           className="font-display text-[clamp(34px,8vw,80px)] leading-[1.06] tracking-[-0.04em]"
@@ -49,7 +52,7 @@ export function SiteFooter() {
       <div className="flex items-center gap-2">
         <Link
           href={routes.home}
-          className="flex items-center gap-2 rounded-lg font-semibold tracking-[-0.02em] outline-none [--logo-dots:var(--background)] focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="logo-ripple flex items-center gap-2 rounded-lg font-semibold tracking-[-0.02em] outline-none [--logo-dots:var(--background)] focus-visible:ring-3 focus-visible:ring-ring/50"
         >
           <LogoMark className="size-7" />
           MovinDesk

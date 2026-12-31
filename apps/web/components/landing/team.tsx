@@ -46,7 +46,7 @@ export function Team() {
               {suggestion.question}
             </BubbleContent>
           </Bubble>
-          <div className="flex flex-col gap-3 rounded-xl bg-background p-3 ring-1 ring-foreground/10">
+          <div className="flex flex-col gap-3 rounded-xl bg-background p-3 ring-1 ring-foreground/10 transition-[translate,box-shadow] duration-300 ease-out-expo group-hover/card:-translate-y-0.5 group-hover/card:shadow-soft">
             <p className="px-1 text-[15px]/relaxed">{suggestion.draft}</p>
             <div aria-hidden className="flex items-center justify-between">
               <Badge variant="secondary">
@@ -61,7 +61,7 @@ export function Team() {
         <Feature
           title={members.title}
           body={members.body}
-          className="md:col-span-2"
+          className="[--late:90ms] md:col-span-2"
         >
           <ItemGroup className="gap-1">
             {members.list.map((member) => (
@@ -69,7 +69,7 @@ export function Team() {
                 key={member.name}
                 role="listitem"
                 size="xs"
-                className="px-0"
+                className="-mx-2 w-auto px-2 transition-colors hover:bg-muted"
               >
                 <ItemMedia>
                   <WidgetAvatar
@@ -102,7 +102,11 @@ export function Team() {
             {takeOver.events.map((event, i) => (
               <Marker key={event} variant="separator">
                 <MarkerIcon>
-                  {i === 0 ? <UserRoundCheckIcon /> : <ArrowLeftRightIcon />}
+                  {i === 0 ? (
+                    <UserRoundCheckIcon />
+                  ) : (
+                    <ArrowLeftRightIcon className="transition-[rotate] duration-500 ease-out-expo group-hover/card:rotate-180" />
+                  )}
                 </MarkerIcon>
                 <MarkerContent>{event}</MarkerContent>
               </Marker>
@@ -113,7 +117,7 @@ export function Team() {
         <Feature
           title={trace.title}
           body={trace.body}
-          className="md:col-span-3"
+          className="[--late:90ms] md:col-span-3"
         >
           <ul className="flex flex-col gap-4">
             {trace.matches.map((match) => (
@@ -159,8 +163,9 @@ function Feature({
 }) {
   return (
     <Card
+      data-reveal
       className={cn(
-        "h-full justify-between gap-8 rounded-3xl [--card-spacing:--spacing(6)] lg:[--card-spacing:--spacing(8)]",
+        "h-full justify-between gap-8 rounded-3xl transition-[translate,box-shadow,background-color] duration-300 ease-out-expo [--card-spacing:--spacing(6)] hover:-translate-y-1 hover:shadow-lift hover:ring-foreground/20 lg:[--card-spacing:--spacing(8)] dark:hover:bg-[color-mix(in_oklch,var(--card),var(--foreground)_4%)]",
         className,
       )}
     >

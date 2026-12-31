@@ -24,14 +24,16 @@ export function Pricing() {
       horizon
     >
       <div className="grid gap-4 md:grid-cols-2 md:gap-6">
-        {pricing.plans.map((plan) => (
+        {pricing.plans.map((plan, i) => (
           <Card
+            data-reveal
             key={plan.name}
             className={cn(
-              "h-full rounded-3xl [--card-spacing:--spacing(6)] lg:[--card-spacing:--spacing(8)]",
+              "h-full rounded-3xl transition-[translate,box-shadow] duration-300 ease-out-expo [--card-spacing:--spacing(6)] hover:-translate-y-1.5 hover:shadow-lift hover:ring-foreground/25 lg:[--card-spacing:--spacing(8)]",
+              i > 0 && "[--late:90ms]",
               // The opposite theme's surface, so Pro stands out without a color.
               plan.featured &&
-                "bg-ink text-white ring-white/10 dark:bg-white dark:text-black",
+                "bg-ink text-white ring-white/10 hover:ring-white/25 dark:bg-white dark:text-black",
             )}
           >
             <CardHeader className="gap-2">
@@ -69,7 +71,7 @@ export function Pricing() {
                 size="field"
                 variant="outline"
                 className={cn(
-                  "mt-auto rounded-full",
+                  "mt-auto rounded-full hover:-translate-y-px",
                   plan.featured &&
                     "border-transparent bg-white text-black hover:bg-white/90 hover:text-black dark:border-transparent dark:bg-black dark:text-white dark:hover:bg-black/85 dark:hover:text-white",
                 )}

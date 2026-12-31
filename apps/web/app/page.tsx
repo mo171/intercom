@@ -6,6 +6,7 @@ import { Hero } from "@/components/landing/hero";
 import { PageCurtain } from "@/components/landing/page-curtain";
 import { Pricing } from "@/components/landing/pricing";
 import { Questions } from "@/components/landing/questions";
+import { ScrollReveal } from "@/components/landing/scroll-reveal";
 import { Showcase } from "@/components/landing/showcase";
 import { SiteHeader } from "@/components/landing/site-header";
 import { Stats } from "@/components/landing/stats";
@@ -25,6 +26,7 @@ export default async function HomePage() {
     <PageTransition>
       <div data-smooth-scroll className="overflow-x-clip bg-black">
         <PageCurtain />
+        <ScrollReveal />
         <SiteHeader signedIn={signedIn} />
         <main>
           {/* 20px short of the screen, so the edge of the next section shows. */}

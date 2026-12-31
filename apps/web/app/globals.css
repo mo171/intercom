@@ -31,6 +31,7 @@
     0 0 0 1px rgb(255 255 255 / 0.25), 0 0 28px rgb(255 255 255 / 0.45),
     0 0 60px rgb(255 255 255 / 0.2);
   --shadow-window: 0 8px 24px -6px rgb(0 0 0 / 0.4);
+  --shadow-lift: 0 14px 22px -10px rgb(0 0 0 / 0.22);
   --shadow-sheet: 0 20px 60px rgb(0 0 0 / 0.45);
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
   --breakpoint-xs: 26.3125rem;
@@ -44,6 +45,7 @@
   /* Dashboard motion: short and quiet, for things that appear after the page loaded. */
   --animate-enter: enter 0.18s var(--ease-out-expo) both;
   --animate-fade-in: fade-in 0.2s ease-out both;
+  --animate-swap: enter 0.4s var(--ease-out-expo) both;
   --animate-draw: draw 0.32s var(--ease-out-expo) 0.05s both;
 
   @keyframes enter {
@@ -261,7 +263,9 @@
 }
 .page-curtain[data-lifted] {
   pointer-events: none;
-  animation: curtain-lift 0.45s ease-out forwards;
+  /* Its own name: with the same one the browser keeps the first animation's clock, and
+     by now the fade would already be over. */
+  animation: curtain-fade 0.6s ease-out forwards;
 }
 /* A quick visit is past the black before these are needed. */
 .page-curtain-loader {
@@ -271,10 +275,79 @@
   gap: 20px;
   animation: fade-in 0.3s ease-out 0.2s both;
 }
+/* The logo is gone before the headline shows through. */
+.page-curtain[data-lifted] .page-curtain-loader {
+  opacity: 0;
+  animation: none;
+}
 @keyframes curtain-lift {
   to {
     opacity: 0;
     visibility: hidden;
+  }
+}
+@keyframes curtain-fade {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/*
+ * Landing page motion (docs/DESIGN.md, section 7).
+ *
+ * Quiet on purpose: one fade when the page opens, and blocks (`data-reveal`) that ease up
+ * once as they scroll into view. scroll-reveal.tsx decides when.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  /* The first screen arrives in three beats as the curtain fades. Set --beat to 0, 1 or 2. */
+  .page-curtain ~ main .first-in {
+    animation: first-in 1s var(--ease-out-expo) 7s both;
+  }
+  .page-curtain[data-lifted] ~ main .first-in {
+    animation: first-in-lifted 1s var(--ease-out-expo)
+      calc(0.1s + var(--beat, 0) * 0.11s) both;
+  }
+
+  /* The dots in the logo ripple once, like someone typing. */
+  .logo-ripple:is(:hover, :focus-visible) circle {
+    animation: logo-ripple 0.5s ease-in-out;
+    animation-delay: calc(var(--dot, 0) * 0.09s);
+  }
+  .logo-ripple circle:nth-of-type(2) {
+    --dot: 1;
+  }
+  .logo-ripple circle:nth-of-type(3) {
+    --dot: 2;
+  }
+
+  [data-motion="waiting"] {
+    opacity: 0;
+  }
+  [data-motion="shown"] {
+    animation: ease-up 0.7s var(--ease-out-expo) var(--late, 0ms) backwards;
+  }
+}
+@keyframes first-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes first-in-lifted {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+@keyframes logo-ripple {
+  40% {
+    transform: translateY(-2px);
+  }
+}
+@keyframes ease-up {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
   }
 }
 
