@@ -13,7 +13,7 @@
 
 ## 1. Principles
 
-1. **One composition, no clutter.** A screen does one job. The landing page is one viewport: header, hero, stats. No cards in the hero, no competing sections.
+1. **One composition, no clutter.** A screen does one job. The landing page's first screen is one viewport: header, hero, stats. No cards in the hero, no competing sections. Below it, each section makes one point.
 2. **Build on the foundation.** Every control is a shadcn/ui component (Base UI primitives). When something needs a new look, add a `cva` variant or a prop to the shadcn component. Never hand-write a replacement.
 3. **Soft, not heavy.** Light shadows (`shadow-soft`), pill shapes, and a single white glow for the primary action. No hard borders on marketing surfaces.
 4. **The three dots.** Three small dots are the brand motif: in the logo mark (a chat bubble with three dots) and as the active indicator under navigation links. Reuse it for "current" or "typing" states instead of inventing new indicators.
@@ -28,7 +28,8 @@ MovinDesk has two visual contexts that share one token system.
 
 | Surface                      | Theme                                                                                                                                 | Where                                 |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| **Marketing** (landing page) | Always dark: black page, full-bleed looping video, white and ink pills                                                                | `app/page.tsx`, `components/landing/` |
+| **Marketing** (first screen) | Always dark: black page, full-bleed looping video, white and ink pills                                                                | `app/page.tsx`, `components/landing/` |
+| **Marketing** (below it)     | Follows the light or dark theme, on the standard shadcn tokens. The toggle is in the footer                                           | `components/landing/`                 |
 | **Auth**                     | Always dark, like marketing: black page, ink pill controls, glow primary button, video panel                                          | `app/auth/`, `components/auth/`       |
 | **App** (dashboard, widget)  | shadcn `neutral` theme, light and dark (`next-themes`, follows the system by default; toggle in the dashboard header), built for work | `app/dashboard/`, widget route        |
 
@@ -91,7 +92,7 @@ The standard shadcn `neutral` set (`background`, `foreground`, `primary`, `secon
 **Rules**
 
 - **One font family.** Everything is Geist: Geist Sans for UI, Geist Pixel for display, Geist Mono for code. Don't add other families.
-- Geist Pixel is for display moments only: the hero headline, stat glyphs, the headline on the auth video panel, dashboard page titles (the `h1` of a page), and the agent name in the widget header. Never for labels, eyebrows, body text, buttons or anything small. It loses legibility below about 18px and would turn every label into noise. Never use it for body text, buttons, or anything in the dashboard or widget.
+- Geist Pixel is for display moments only: the hero headline, stat glyphs, the headline on the auth video panel, dashboard page titles (the `h1` of a page), the landing page's section headlines and step numbers, and the agent name in the widget header. Never for labels, eyebrows, body text, buttons or anything small. It loses legibility below about 18px and would turn every label into noise. Never use it for body text, buttons, or anything in the dashboard or widget.
 - The headline is solid white. No gradients, shimmer, or scan effects.
 - Headline lines are fixed (`whitespace-nowrap`, one `<span>` per line). Keep each line short enough to fit at 375px.
 - Sentence case for all copy, including headlines, buttons and labels. **Never** use uppercase labels with wide letter-spacing (see `AGENTS.md`).
@@ -100,13 +101,14 @@ The standard shadcn `neutral` set (`background`, `foreground`, `primary`, `secon
 
 ## 5. Layout and spacing
 
-| Item             | Value                                                                                                 |
-| ---------------- | ----------------------------------------------------------------------------------------------------- |
-| Landing page     | `h-dvh`, `overflow-hidden`, flex column: header (shrink 0), hero (flex 1, centered), stats (shrink 0) |
-| Page padding     | `clamp(16px, 2.4vh, 28px)` vertical, `clamp(14px, 3vw, 32px)` horizontal                              |
-| Header max width | 720px, gap `clamp(18px, 2.8vw, 28px)`; nav pill max 430px                                             |
-| Hero max width   | 900px; subhead max `min(500px, 92%)`                                                                  |
-| Stats max width  | 920px, 4 columns (2 × 2 on mobile)                                                                    |
+| Item             | Value                                                                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| First screen     | `calc(100dvh - 20px)` so the next section's edge shows, `overflow-hidden`, flex column: header (shrink 0), hero (flex 1, centered), stats (shrink 0) |
+| Page padding     | `clamp(16px, 2.4vh, 28px)` vertical, `clamp(14px, 3vw, 32px)` horizontal                                                                             |
+| Header max width | 720px, gap `clamp(18px, 2.8vw, 28px)`; nav pill max 430px                                                                                            |
+| Hero max width   | 900px; subhead max `min(500px, 92%)`                                                                                                                 |
+| Stats max width  | 920px, 4 columns (2 × 2 on mobile)                                                                                                                   |
+| Sections         | `Section`: max 1152px, left-aligned headline `clamp(30px, 5.4vw, 56px)`, 48 to 80px above and below                                                  |
 
 ### Breakpoints
 
@@ -216,15 +218,22 @@ The trust row is an `AvatarGroup` of `Avatar`s, each an `ink` ring (1px `ink-lin
 
 ### Landing components (`components/landing/`)
 
-| File                   | Role                                                                     |
-| ---------------------- | ------------------------------------------------------------------------ |
-| `content.tsx`          | All landing copy, links, stats, and the video URL. Change copy here only |
-| `background-video.tsx` | Full-bleed muted, looping, inline video behind everything                |
-| `site-header.tsx`      | Logo disc, nav pill, sign in                                             |
-| `mobile-menu.tsx`      | Burger and menu sheet (client component)                                 |
-| `hero.tsx`             | Trust row, headline, subhead, CTA                                        |
-| `trust-row.tsx`        | Avatar group and trust pill                                              |
-| `stats.tsx`            | Four stats with count-up (client component)                              |
+| File                   | Role                                                                                    |
+| ---------------------- | --------------------------------------------------------------------------------------- |
+| `content.tsx`          | All landing copy, links, stats, and the video URL. Change copy here only                |
+| `background-video.tsx` | Full-bleed muted, looping, inline video behind everything                               |
+| `site-header.tsx`      | Fixed header: logo disc, nav pill, sign in. The three dots follow the section on screen |
+| `mobile-menu.tsx`      | Burger and menu sheet (client component)                                                |
+| `hero.tsx`             | Trust row, headline, subhead, CTA                                                       |
+| `trust-row.tsx`        | Avatar group and trust pill                                                             |
+| `stats.tsx`            | Four stats with count-up (client component)                                             |
+
+**Below the first screen**, in order: `showcase.tsx` (one conversation from both sides, in three scenarios), `steps.tsx` (setup in three steps, with a working accent picker), `team.tsx`, `pricing.tsx`, `questions.tsx` and `closing.tsx`. Their copy lives in `story-content.ts`.
+
+- Product scenes are built from the shadcn chat components (`Message`, `Bubble`, `Marker`, `Attachment`, `Trace`), not screenshots, so they follow the theme and stay sharp. Keep their wording the same as the app's.
+- Color still comes from the video: `Dusk` is a still of it, used behind the showcase and the closing call to action. Never put text on its bright upper half.
+- The only motion is the showcase conversation (`animate-message`), which plays once in view and again when a scenario is picked. Sections don't animate in.
+- Prices in `story-content.ts` must match the plans in Kinde.
 
 ### Auth shell (`app/auth/layout.tsx`, `components/auth/`)
 
@@ -279,4 +288,4 @@ Lucide only (`lucide-react`, the shadcn default). No icon fonts, no brand icon p
 
 - **Background video hosting.** The video is served from a third-party CloudFront URL. Move it to our own object storage before launch, and add a poster image.
 - **Logo.** `LogoMark` is a placeholder.
-- **Nav targets.** Product, How it works, and Contact point to anchors that don't exist yet.
+- **Prices.** The landing page shows the test prices set in Kinde. Update both before launch.
