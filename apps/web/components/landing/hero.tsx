@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LinkPendingLabel } from "@/components/link-pending";
 import { Button } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
 import { hero } from "./content";
@@ -27,7 +28,7 @@ export function Hero() {
         nativeButton={false}
         render={<Link href={routes.signUp} />}
       >
-        {hero.ctaLabel}
+        <LinkPendingLabel>{hero.ctaLabel}</LinkPendingLabel>
       </Button>
     </section>
   );

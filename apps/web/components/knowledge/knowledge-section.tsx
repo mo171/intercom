@@ -19,7 +19,6 @@ import {
   CheckIcon,
   EyeIcon,
   InfoIcon,
-  Loader2Icon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
@@ -60,6 +59,7 @@ import { SourceTypeIcon } from "./source-type-icon";
 import { SuggestedQuestions } from "./suggested-questions";
 import { TextSourceDialog } from "./text-source-dialog";
 import { type SourceUploadItem, useSourceUploads } from "./use-source-upload";
+import { Spinner } from "@/components/ui/spinner";
 
 function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
@@ -126,7 +126,7 @@ function StatusBadge({
             enter,
           )}
         >
-          <Loader2Icon className="animate-spin" aria-hidden />
+          <Spinner aria-hidden />
           Processing
         </Badge>
       );
@@ -160,7 +160,7 @@ function StatusBadge({
 function UploadingBadge() {
   return (
     <Badge variant="outline">
-      <Loader2Icon className="animate-spin" aria-hidden />
+      <Spinner aria-hidden />
       Uploading
     </Badge>
   );
@@ -353,11 +353,7 @@ function DeleteSourceButton({ source }: { source: Source }) {
             onClick={() => remove.mutate()}
           >
             {remove.isPending ? (
-              <Loader2Icon
-                className="animate-spin"
-                data-icon="inline-start"
-                aria-hidden
-              />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : null}
             Delete
           </Button>

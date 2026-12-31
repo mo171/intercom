@@ -12,6 +12,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ComponentProps, useState } from "react";
+import { LinkPendingIcon } from "@/components/link-pending";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -94,7 +95,9 @@ export function NavMain() {
                     />
                   }
                 >
-                  <Icon />
+                  <LinkPendingIcon>
+                    <Icon />
+                  </LinkPendingIcon>
                   <span>{item.title}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>

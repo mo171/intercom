@@ -12,7 +12,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { Loader2Icon, MailIcon, Trash2Icon, XIcon } from "lucide-react";
+import { MailIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/dashboard/icon-button";
@@ -43,6 +43,7 @@ import { writeTeam } from "@/lib/team/cache";
 import { InviteForm } from "./invite-form";
 import { ROLE_ITEMS, ROLE_LABELS } from "./role";
 import { RoleGuide } from "./role-guide";
+import { Spinner } from "@/components/ui/spinner";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -166,11 +167,7 @@ function RemoveMemberButton({ member }: { member: TeamMember }) {
             onClick={() => remove.mutate({ memberId: member.id })}
           >
             {remove.isPending ? (
-              <Loader2Icon
-                className="animate-spin"
-                data-icon="inline-start"
-                aria-hidden
-              />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : null}
             Remove
           </Button>
@@ -312,11 +309,7 @@ function InvitationRow({
               })
             }
           >
-            {revoking ? (
-              <Loader2Icon className="animate-spin" aria-hidden />
-            ) : (
-              <XIcon aria-hidden />
-            )}
+            {revoking ? <Spinner aria-hidden /> : <XIcon aria-hidden />}
           </IconButton>
         </div>
       ) : null}

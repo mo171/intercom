@@ -4,6 +4,7 @@ import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
 import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import { dashboard, signUpLabel } from "@/components/landing/content";
+import { LinkPendingLabel } from "@/components/link-pending";
 import { Button } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
 
@@ -36,7 +37,7 @@ export function DocsAccount() {
       // Keeps its place on a first visit, so the header doesn't jump.
       className={isLoading && !remembered ? "invisible px-3.5" : "px-3.5"}
     >
-      {link.label}
+      <LinkPendingLabel>{link.label}</LinkPendingLabel>
     </Button>
   );
 }

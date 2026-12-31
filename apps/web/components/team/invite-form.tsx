@@ -8,7 +8,6 @@ import {
 } from "@movindesk/shared";
 import { isDefinedError, safe } from "@orpc/client";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2Icon } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { SettingsRow } from "@/components/dashboard/settings-section";
 import { Button } from "@/components/ui/button";
@@ -16,6 +15,7 @@ import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { client } from "@/lib/orpc/client";
 import { writeTeam } from "@/lib/team/cache";
+import { Spinner } from "@/components/ui/spinner";
 
 const INVITE_FAILED = "Couldn't invite them. Try again.";
 
@@ -59,11 +59,7 @@ export function InviteForm() {
           />
           <Button type="submit" size="lg" disabled={isSubmitting}>
             {isSubmitting ? (
-              <Loader2Icon
-                className="animate-spin"
-                data-icon="inline-start"
-                aria-hidden
-              />
+              <Spinner data-icon="inline-start" aria-hidden />
             ) : null}
             Invite
           </Button>

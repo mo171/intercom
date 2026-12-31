@@ -1,6 +1,6 @@
-import { Loader2Icon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 export function AuthHeading({
   title,
@@ -47,7 +47,7 @@ export function SubmitButton({
       disabled={disabled}
       aria-busy={pending}
     >
-      {pending ? <Loader2Icon className="animate-spin" aria-hidden /> : null}
+      {pending ? <Spinner aria-hidden /> : null}
       {children}
     </Button>
   );

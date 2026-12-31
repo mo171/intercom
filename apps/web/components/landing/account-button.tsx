@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
+import { LinkPendingLabel } from "@/components/link-pending";
 import { Button } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -30,7 +31,7 @@ export function AccountButton({
         nativeButton={false}
         render={<Link href={dashboard.href} onClick={onNavigate} />}
       >
-        {dashboard.label}
+        <LinkPendingLabel>{dashboard.label}</LinkPendingLabel>
       </Button>
     );
   }
@@ -45,7 +46,7 @@ export function AccountButton({
         nativeButton={false}
         render={<Link href={routes.signIn} onClick={onNavigate} />}
       >
-        {signInLabel}
+        <LinkPendingLabel>{signInLabel}</LinkPendingLabel>
       </Button>
       <Button
         variant="glow"
@@ -61,7 +62,7 @@ export function AccountButton({
         nativeButton={false}
         render={<Link href={routes.signUp} onClick={onNavigate} />}
       >
-        {signUpLabel}
+        <LinkPendingLabel>{signUpLabel}</LinkPendingLabel>
       </Button>
     </>
   );

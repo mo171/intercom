@@ -2,7 +2,7 @@
 
 import type { BillingOverview, PortalSection } from "@movindesk/shared";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
-import { ExternalLinkIcon, Loader2Icon } from "lucide-react";
+import { ExternalLinkIcon } from "lucide-react";
 import { toast } from "sonner";
 import { PageColumns } from "@/components/dashboard/page-columns";
 import {
@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { orpc } from "@/lib/orpc/client";
+import { Spinner } from "@/components/ui/spinner";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -56,7 +57,7 @@ function PortalButton({
     >
       {label}
       {opening ? (
-        <Loader2Icon data-icon="inline-end" className="animate-spin" />
+        <Spinner data-icon="inline-end" />
       ) : (
         <ExternalLinkIcon data-icon="inline-end" />
       )}

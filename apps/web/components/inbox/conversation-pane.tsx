@@ -27,6 +27,7 @@ import {
 import { MessageThread } from "@/components/inbox/message-thread";
 import { useConversationRoom } from "@/components/inbox/use-conversation-room";
 import { VisitorAvatar } from "@/components/inbox/participant-avatar";
+import { LoadingArea } from "@/components/loading-screen";
 import { StateBadge } from "@/components/inbox/state-badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +40,6 @@ import {
 } from "@/components/ui/empty";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Tooltip,
   TooltipContent,
@@ -192,18 +192,8 @@ function BackButton({ href }: { href: string }) {
   );
 }
 
-function ThreadSkeleton() {
-  return (
-    <div
-      className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 lg:px-6"
-      aria-busy
-      aria-label="Loading messages"
-    >
-      <Skeleton className="h-10 w-2/3 rounded-xl" />
-      <Skeleton className="ml-auto h-16 w-3/4 rounded-xl" />
-      <Skeleton className="h-10 w-1/2 rounded-xl" />
-    </div>
-  );
+function ThreadLoading() {
+  return <LoadingArea label="Loading messages" className="min-h-80" />;
 }
 
 export function ConversationPane({
@@ -241,7 +231,7 @@ export function ConversationPane({
           </div>
         </PaneHeader>
         {requestedId && loading ? (
-          <ThreadSkeleton />
+          <ThreadLoading />
         ) : requestedId ? (
           <Empty>
             <EmptyHeader>
@@ -333,7 +323,7 @@ export function ConversationPane({
             </EmptyContent>
           </Empty>
         ) : (
-          <ThreadSkeleton />
+          <ThreadLoading />
         )}
       </ScrollArea>
       <Composer

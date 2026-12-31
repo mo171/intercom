@@ -1,5 +1,6 @@
 import { CheckIcon } from "lucide-react";
 import Link from "next/link";
+import { LinkPendingLabel } from "@/components/link-pending";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -75,7 +76,7 @@ export function Pricing() {
                 nativeButton={false}
                 render={<Link href={routes.signUp} />}
               >
-                {plan.cta}
+                <LinkPendingLabel>{plan.cta}</LinkPendingLabel>
               </Button>
             </CardContent>
           </Card>

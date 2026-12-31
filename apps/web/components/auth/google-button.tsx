@@ -1,5 +1,5 @@
-import { Loader2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 function GoogleMark() {
   return (
@@ -42,11 +42,7 @@ export function GoogleButton({
       aria-busy={pending}
       onClick={onClick}
     >
-      {pending ? (
-        <Loader2Icon className="animate-spin" aria-hidden />
-      ) : (
-        <GoogleMark />
-      )}
+      {pending ? <Spinner aria-hidden /> : <GoogleMark />}
       Continue with Google
     </Button>
   );

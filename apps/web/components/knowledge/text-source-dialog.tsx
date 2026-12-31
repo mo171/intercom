@@ -11,7 +11,6 @@ import {
 } from "@movindesk/shared";
 import { safe } from "@orpc/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2Icon } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import {
@@ -29,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { receiveSource } from "@/lib/knowledge/cache";
 import { client, orpc } from "@/lib/orpc/client";
 import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 
 const SAVE_FAILED = "Couldn't save this source. Try again.";
 
@@ -87,7 +87,7 @@ function EditTextSource({
   if (detail.isPending) {
     return (
       <p className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-        <Loader2Icon className="size-4 animate-spin" aria-hidden />
+        <Spinner aria-hidden />
         Loading the text…
       </p>
     );
@@ -194,11 +194,7 @@ function TextSourceForm({
         </DialogClose>
         <Button type="submit" disabled={isSubmitting}>
           {isSubmitting ? (
-            <Loader2Icon
-              className="animate-spin"
-              data-icon="inline-start"
-              aria-hidden
-            />
+            <Spinner data-icon="inline-start" aria-hidden />
           ) : null}
           {sourceId ? "Save" : "Add source"}
         </Button>

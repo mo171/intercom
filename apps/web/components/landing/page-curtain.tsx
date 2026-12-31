@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { LogoMark } from "@/components/brand/logo-mark";
+import { Spinner } from "@/components/ui/spinner";
 
 const CURTAIN_ID = "page-curtain";
 /** On a very slow line the video's first frame, already on the page, has to do. */
@@ -36,7 +37,10 @@ export function PageCurtain() {
         className="page-curtain"
         suppressHydrationWarning
       >
-        <LogoMark className="size-12 text-white [--logo-dots:#000]" />
+        <div className="page-curtain-loader">
+          <LogoMark className="size-12 text-white [--logo-dots:#000]" />
+          <Spinner className="size-5 text-white/60" />
+        </div>
       </div>
       <script dangerouslySetInnerHTML={{ __html: LIFT_WHEN_READY }} />
     </>

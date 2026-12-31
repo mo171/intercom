@@ -1,10 +1,11 @@
 import { dehydrate, HydrationBoundary } from "@tanstack/react-query";
 import { cookies } from "next/headers";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, type ReactNode, Suspense } from "react";
 import { DashboardAccentProvider } from "@/components/dashboard/accent-provider";
 import { AppSidebar } from "@/components/dashboard/app-sidebar";
 import { DashboardRealtime } from "@/components/dashboard/dashboard-realtime";
 import { SiteHeader } from "@/components/dashboard/site-header";
+import { LoadingScreen } from "@/components/loading-screen";
 import { Providers } from "@/components/providers";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -15,11 +16,16 @@ import { getQueryClient } from "@/lib/query/client";
 /** Must match `SIDEBAR_COOKIE_NAME` in `components/ui/sidebar.tsx`. */
 const SIDEBAR_COOKIE_NAME = "sidebar_state";
 
-export default async function DashboardLayout({
-  children,
-}: {
-  children: ReactNode;
-}) {
+/** Shows the app opening at once, while the session and the workspace load. */
+export default function DashboardLayout({ children }: { children: ReactNode }) {
+  return (
+    <Suspense fallback={<LoadingScreen />}>
+      <DashboardShell>{children}</DashboardShell>
+    </Suspense>
+  );
+}
+
+async function DashboardShell({ children }: { children: ReactNode }) {
   const { current } = await requireViewer(["ready"]);
 
   const queryClient = getQueryClient();

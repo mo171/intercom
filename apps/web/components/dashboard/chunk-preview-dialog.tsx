@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Loader2Icon } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -11,6 +10,7 @@ import {
 } from "@/components/ui/dialog";
 import { FieldError } from "@/components/ui/field";
 import { orpc } from "@/lib/orpc/client";
+import { Spinner } from "@/components/ui/spinner";
 
 export function ChunkPreviewDialog({
   source,
@@ -47,7 +47,7 @@ function ChunkList({ sourceId }: { sourceId: string }) {
   if (chunks.isPending) {
     return (
       <p className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
-        <Loader2Icon className="size-4 animate-spin" aria-hidden />
+        <Spinner aria-hidden />
         Loading chunks…
       </p>
     );

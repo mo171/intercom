@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LogoMark } from "@/components/brand/logo-mark";
 import { ModeToggle } from "@/components/mode-toggle";
+import { LinkPendingLabel } from "@/components/link-pending";
 import { Button } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
 import { navLinks, signInLabel } from "./content";
@@ -35,7 +36,7 @@ export function Closing() {
           nativeButton={false}
           render={<Link href={routes.signUp} />}
         >
-          {closing.ctaLabel}
+          <LinkPendingLabel>{closing.ctaLabel}</LinkPendingLabel>
         </Button>
       </div>
     </section>

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
+import { LoadingArea } from "@/components/loading-screen";
 import { useFollowEnd } from "@/lib/chat/use-follow-end";
 import { cn } from "@/lib/utils";
 import type { WidgetAppearance, WidgetMessage } from "./types";
@@ -83,6 +84,7 @@ export function WidgetWindow({
   notice,
   connection = null,
   loadError = null,
+  loading = false,
   typing = null,
   threadKey = "",
   onClose,
@@ -109,6 +111,8 @@ export function WidgetWindow({
   connection?: string | null;
   /** Replaces the conversation when it couldn't be loaded. */
   loadError?: { onRetry: () => void } | null;
+  /** The conversation is on its way and nothing can be shown yet. */
+  loading?: boolean;
   /** Shown while a member types or the agent works on a reply; a member `sender` is null until one has replied. */
   typing?: WidgetTypingState | null;
   /** Changes when another thread loads, whose messages then show at once. */
@@ -181,6 +185,8 @@ export function WidgetWindow({
         >
           {loadError ? (
             <LoadError onRetry={loadError.onRetry} />
+          ) : loading ? (
+            <LoadingArea label="Loading your conversation" />
           ) : (
             <>
               {preview && suggestionsShown ? (

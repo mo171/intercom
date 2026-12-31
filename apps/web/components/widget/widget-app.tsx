@@ -504,6 +504,7 @@ function Widget({
             loadError={
               loadFailed ? { onRetry: () => void thread.refetch() } : null
             }
+            loading={!threadLoaded}
             typing={
               room.ownerTyping
                 ? { sender: lastMember(serverMessages) }
@@ -533,6 +534,7 @@ function Widget({
       <WidgetLauncher
         ref={launcherRef}
         open={open}
+        loading={open && !windowReady}
         unread={unread}
         onToggle={open ? hide : show}
         onPointerEnter={prepareWindow}

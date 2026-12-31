@@ -1,6 +1,7 @@
 import { ChevronDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { LogoMark } from "@/components/brand/logo-mark";
+import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 
 function openLabel(unread: number): string {
@@ -17,12 +18,15 @@ const ICON =
 /** The round bubble that opens the widget. Its icon is fixed (PRD D-9). */
 export function WidgetLauncher({
   open,
+  loading = false,
   unread = 0,
   onToggle,
   className,
   ...props
 }: {
   open: boolean;
+  /** Clicked before the chat had finished loading. */
+  loading?: boolean;
   /** Replies that arrived while the widget was closed. */
   unread?: number;
   onToggle?: () => void;
@@ -50,7 +54,11 @@ export function WidgetLauncher({
         aria-hidden
         className={cn(ICON, !open && "scale-50 -rotate-60 opacity-0")}
       >
-        <ChevronDownIcon className="size-6" />
+        {loading ? (
+          <Spinner className="size-5" />
+        ) : (
+          <ChevronDownIcon className="size-6" />
+        )}
       </span>
       <span
         aria-hidden

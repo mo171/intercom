@@ -263,9 +263,13 @@
   pointer-events: none;
   animation: curtain-lift 0.45s ease-out forwards;
 }
-/* Most visits are over the black before the logo is needed. */
-.page-curtain > svg {
-  animation: fade-in 0.4s ease-out 0.35s both;
+/* A quick visit is past the black before these are needed. */
+.page-curtain-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  animation: fade-in 0.3s ease-out 0.2s both;
 }
 @keyframes curtain-lift {
   to {
