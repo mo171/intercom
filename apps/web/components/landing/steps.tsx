@@ -15,6 +15,7 @@ import { generatedAgentAvatarUrl } from "@/lib/widget/agent-avatar";
 import { EMBED_SCRIPT_URL, embedSnippet } from "@/lib/widget/embed-snippet";
 import { AccentPicker } from "./accent-picker";
 import { sections } from "./content";
+import { Reveal } from "./reveal";
 import { Section } from "./section";
 import { demoStore, steps } from "./story-content";
 
@@ -41,25 +42,24 @@ export function Steps() {
     <Section id={sections.howItWorks} headline={steps.headline}>
       <ol className="flex flex-col gap-4 md:gap-6">
         {steps.items.map((step, i) => (
-          <li
-            key={step.title}
-            className="grid items-center gap-8 rounded-3xl bg-muted/60 p-6 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12 dark:bg-card"
-          >
-            <div className="flex flex-col gap-3">
-              <span
-                aria-hidden
-                className="font-display text-4xl leading-none text-muted-foreground md:text-5xl"
-              >
-                {i + 1}
-              </span>
-              <h3 className="text-xl font-semibold tracking-[-0.02em] md:text-2xl">
-                {step.title}
-              </h3>
-              <p className="max-w-[44ch] text-[15px]/relaxed text-pretty text-muted-foreground md:text-base/relaxed">
-                {step.body}
-              </p>
-            </div>
-            <div className="min-w-0">{visuals[i]}</div>
+          <li key={step.title}>
+            <Reveal className="grid items-center gap-8 rounded-3xl bg-muted/60 p-6 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12 dark:bg-card">
+              <div className="flex flex-col gap-3">
+                <span
+                  aria-hidden
+                  className="font-display text-4xl leading-none text-muted-foreground md:text-5xl"
+                >
+                  {i + 1}
+                </span>
+                <h3 className="text-xl font-semibold tracking-[-0.02em] md:text-2xl">
+                  {step.title}
+                </h3>
+                <p className="max-w-[44ch] text-[15px]/relaxed text-pretty text-muted-foreground md:text-base/relaxed">
+                  {step.body}
+                </p>
+              </div>
+              <div className="min-w-0">{visuals[i]}</div>
+            </Reveal>
           </li>
         ))}
       </ol>

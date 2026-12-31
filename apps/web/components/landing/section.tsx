@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { Reveal } from "./reveal";
 
 /** One full-width section of the page below the first screen. */
 export function Section({
@@ -24,14 +25,14 @@ export function Section({
         className,
       )}
     >
-      <div className="flex max-w-2xl flex-col gap-4">
+      <Reveal className="flex max-w-2xl flex-col gap-4">
         <SectionHeadline id={`${id}-title`}>{headline}</SectionHeadline>
         {subhead ? (
           <p className="max-w-[56ch] text-base/relaxed text-pretty text-muted-foreground md:text-lg/relaxed">
             {subhead}
           </p>
         ) : null}
-      </div>
+      </Reveal>
       {children}
     </section>
   );
