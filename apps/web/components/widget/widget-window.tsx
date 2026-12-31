@@ -9,15 +9,13 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import { Badge } from "@/components/ui/badge";
+import { useFollowEnd } from "@/lib/chat/use-follow-end";
 import { cn } from "@/lib/utils";
-import type { WidgetAppearance, WidgetMember, WidgetMessage } from "./types";
+import type { WidgetAppearance, WidgetMessage } from "./types";
 import { WidgetComposer } from "./widget-composer";
 import { WidgetHeader } from "./widget-header";
-import { WidgetMessages, WidgetTyping } from "./widget-messages";
+import { WidgetMessages, type WidgetTypingState } from "./widget-messages";
 import { widgetThemeStyle } from "./widget-theme";
-
-/** How close to the end counts as reading the latest messages. */
-const STICK_TO_END_PX = 64;
 
 function SuggestedQuestions({
   questions,
@@ -86,7 +84,7 @@ export function WidgetWindow({
   connection = null,
   loadError = null,
   typing = null,
-  autoFocus = false,
+  threadKey = "",
   onClose,
   onSelectQuestion,
   onTalkToHuman,
@@ -112,9 +110,9 @@ export function WidgetWindow({
   /** Replaces the conversation when it couldn't be loaded. */
   loadError?: { onRetry: () => void } | null;
   /** Shown while a member types or the agent works on a reply; a member `sender` is null until one has replied. */
-  typing?: { sender: WidgetMember | null } | null;
-  /** Focus the message field when the window opens. */
-  autoFocus?: boolean;
+  typing?: WidgetTypingState | null;
+  /** Changes when another thread loads, whose messages then show at once. */
+  threadKey?: string;
   onClose?: () => void;
   onSelectQuestion?: (question: string) => void;
   onTalkToHuman?: () => void;
@@ -136,35 +134,26 @@ export function WidgetWindow({
     !loadError && (showTalkToHuman ?? appearance.agentEnabled);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stickToEnd = useRef(true);
+  const contentRef = useRef<HTMLDivElement>(null);
   const lastMessage = messages.at(-1);
   const lastMessageId = lastMessage?.id;
-  // A streaming reply grows without changing its id.
-  const lastMessageLength = lastMessage?.body.length;
-  // Its sources arrive with the saved message and add a line under it.
-  const lastMessageSources =
-    lastMessage?.author === "agent" ? lastMessage.citations?.length : undefined;
   const ownMessageLast = lastMessage?.author === "visitor";
-  const typingShown = typing !== null;
+  const { toEnd } = useFollowEnd({
+    viewport: () => scrollRef.current,
+    content: contentRef,
+    scope: threadKey,
+  });
+  // What the visitor just sent is always worth seeing, wherever they had scrolled to.
   useEffect(() => {
-    const element = scrollRef.current;
-    if (!element || !(stickToEnd.current || ownMessageLast)) return;
-    element.scrollTop = element.scrollHeight;
-  }, [
-    lastMessageId,
-    lastMessageLength,
-    lastMessageSources,
-    ownMessageLast,
-    notice,
-    typingShown,
-  ]);
+    if (ownMessageLast) toEnd();
+  }, [ownMessageLast, lastMessageId, toEnd]);
 
   return (
     <section
       aria-label={`Chat with ${appearance.agentName}`}
       style={{ ...widgetThemeStyle(appearance.color), ...style }}
       className={cn(
-        "flex flex-col overflow-hidden rounded-xl bg-background text-foreground shadow-2xl ring-1 shadow-black/15 ring-foreground/10 dark:shadow-black/50",
+        "flex flex-col overflow-hidden rounded-[20px] bg-background text-foreground shadow-[0_5px_40px_rgb(9_14_21/0.16)] ring-1 ring-foreground/6 dark:shadow-black/50",
         className,
       )}
     >
@@ -184,49 +173,47 @@ export function WidgetWindow({
       </div>
       <div
         ref={scrollRef}
-        onScroll={(event) => {
-          const element = event.currentTarget;
-          stickToEnd.current =
-            element.scrollHeight - element.scrollTop - element.clientHeight <
-            STICK_TO_END_PX;
-        }}
-        className="flex min-h-0 flex-1 [scrollbar-width:thin] [scrollbar-color:color-mix(in_oklch,currentColor_20%,transparent)_transparent] flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-4"
+        className="min-h-0 flex-1 [scrollbar-width:thin] [scrollbar-color:color-mix(in_oklch,currentColor_20%,transparent)_transparent] overflow-y-auto overscroll-contain"
       >
-        {loadError ? (
-          <LoadError onRetry={loadError.onRetry} />
-        ) : (
-          <>
-            {preview && suggestionsShown ? (
-              <Badge variant="secondary" className="mx-auto">
-                <BookOpenIcon aria-hidden />
-                Answers only from your knowledge base
-              </Badge>
-            ) : null}
-            <div role="log" aria-live="polite" aria-label="Messages">
-              <WidgetMessages
-                agentName={appearance.agentName}
-                agentAvatarUrl={appearance.agentAvatarUrl}
-                greeting={showGreeting ? appearance.greeting : null}
-                messages={messages}
+        <div
+          ref={contentRef}
+          className="flex min-h-full flex-col gap-3 px-4 py-4"
+        >
+          {loadError ? (
+            <LoadError onRetry={loadError.onRetry} />
+          ) : (
+            <>
+              {preview && suggestionsShown ? (
+                <Badge variant="secondary" className="mx-auto">
+                  <BookOpenIcon aria-hidden />
+                  Answers only from your knowledge base
+                </Badge>
+              ) : null}
+              <div role="log" aria-live="polite" aria-label="Messages">
+                <WidgetMessages
+                  agentName={appearance.agentName}
+                  agentAvatarUrl={appearance.agentAvatarUrl}
+                  greeting={showGreeting ? appearance.greeting : null}
+                  messages={messages}
+                  typing={typing}
+                  scope={threadKey}
+                />
+              </div>
+            </>
+          )}
+          {suggestionsShown ? (
+            <div inert={preview} className="contents">
+              <SuggestedQuestions
+                questions={appearance.suggestedQuestions}
+                onSelect={onSelectQuestion}
               />
             </div>
-          </>
-        )}
-        <div aria-live="polite" className="empty:-mt-3">
-          {typing ? <WidgetTyping sender={typing.sender} /> : null}
+          ) : null}
         </div>
-        {suggestionsShown ? (
-          <div inert={preview} className="contents">
-            <SuggestedQuestions
-              questions={appearance.suggestedQuestions}
-              onSelect={onSelectQuestion}
-            />
-          </div>
-        ) : null}
       </div>
       <div
         inert={preview}
-        className="flex shrink-0 flex-col gap-2 border-t px-3 pt-2 pb-3"
+        className="flex shrink-0 flex-col gap-2 px-3 pt-1 pb-3"
       >
         <p
           role="status"
@@ -250,11 +237,7 @@ export function WidgetWindow({
             Talk to a human
           </button>
         ) : null}
-        <WidgetComposer
-          onSend={onSend}
-          onTyping={onTyping}
-          autoFocus={autoFocus}
-        />
+        <WidgetComposer onSend={onSend} onTyping={onTyping} />
       </div>
     </section>
   );

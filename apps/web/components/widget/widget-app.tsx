@@ -47,7 +47,14 @@ import { useAgentWorking } from "./use-agent-working";
 import { threadKey, useVisitorRoom } from "./use-visitor-room";
 import { WidgetLauncher } from "./widget-launcher";
 import { widgetThemeStyle } from "./widget-theme";
-import { WidgetWindow } from "./widget-window";
+import type { WidgetWindow } from "./widget-window";
+
+/** Longer than closing takes in widget.css, so the frame never cuts it off. */
+const CLOSE_MS = 220;
+
+// The one place that imports on demand: this page loads on every page of a customer's
+// site, and most visitors never open the chat.
+const loadWindow = () => import("./widget-window");
 
 /** Only when real time is off: without it, owner replies arrive by polling. */
 const OPEN_POLL_INTERVAL_MS = 15_000;
@@ -126,7 +133,9 @@ function Widget({
 }: WidgetAppProps) {
   const queryClient = useQueryClient();
   const { workspaceId } = initialConfig;
-  const [open, setOpen] = useState(false);
+  const [phase, setPhase] = useState<"closed" | "open" | "closing">("closed");
+  const open = phase === "open";
+  const [Window, setWindow] = useState<typeof WidgetWindow | null>(null);
   const [mobile, setMobile] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, setPending] = useState<readonly WidgetMessage[]>([]);
@@ -237,10 +246,15 @@ function Widget({
       }),
     onOpen: catchUp,
   });
+  const partial = visiblePartial(
+    room.agentPartial,
+    thread.data?.conversation?.state,
+    thread.data?.messages ?? [],
+  );
   const agentWorking = useAgentWorking(
     thread.data?.conversation ?? null,
     thread.data?.messages ?? [],
-    room.agentPartial !== null,
+    partial !== null,
   );
 
   const blocked =
@@ -252,9 +266,9 @@ function Widget({
     ? "hidden"
     : !session.isSuccess
       ? null
-      : open
-        ? "open"
-        : "collapsed";
+      : phase === "closed"
+        ? "collapsed"
+        : "open";
 
   useEffect(() => {
     if (layoutState === null) return;
@@ -292,6 +306,50 @@ function Widget({
     if (wasOpen.current && !open) launcherRef.current?.focus();
     wasOpen.current = open;
   }, [open]);
+
+  useEffect(() => {
+    if (phase !== "closing") return;
+    const timer = setTimeout(() => setPhase("closed"), CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  function prepareWindow() {
+    void loadWindow().then(
+      (loaded) => setWindow(() => loaded.WidgetWindow),
+      () => undefined,
+    );
+  }
+  function show() {
+    prepareWindow();
+    setPhase("open");
+  }
+  function hide() {
+    setPhase((current) => (current === "open" ? "closing" : current));
+  }
+
+  // Once the customer's page has nothing better to do.
+  const ready = session.isSuccess;
+  useEffect(() => {
+    if (!ready) return;
+    const load = () =>
+      void loadWindow().then(
+        (loaded) => setWindow(() => loaded.WidgetWindow),
+        () => undefined,
+      );
+    if (typeof window.requestIdleCallback !== "function") {
+      const timer = setTimeout(load, 1_000);
+      return () => clearTimeout(timer);
+    }
+    const idle = window.requestIdleCallback(load, { timeout: 4_000 });
+    return () => window.cancelIdleCallback(idle);
+  }, [ready]);
+
+  // Not on phones: the keyboard would cover the conversation.
+  const windowReady = Window !== null;
+  useEffect(() => {
+    if (!open || !windowReady || mobile) return;
+    document.getElementById("widget-message")?.focus({ preventScroll: true });
+  }, [open, windowReady, mobile]);
 
   // Replies already there when the widget loads, or seen while it's open,
   // don't count as new.
@@ -367,11 +425,6 @@ function Widget({
   const conversation = thread.data?.conversation ?? null;
   const serverMessages = thread.data?.messages ?? [];
   const newConversation = threadLoaded && startsNewConversation(conversation);
-  const partial = visiblePartial(
-    room.agentPartial,
-    conversation?.state,
-    serverMessages,
-  );
   const messages: WidgetMessage[] = [
     ...toWidgetMessages(serverMessages),
     ...(partial
@@ -401,75 +454,95 @@ function Widget({
     greeting: config.greeting,
     suggestedQuestions: config.suggestedQuestions,
   };
-  const fullScreen = open && mobile;
+  // The dots start with the visitor's message, not once the server has saved it.
+  const awaitingAgent =
+    agentWorking ||
+    (pending.length > 0 &&
+      config.agentEnabled &&
+      (newConversation || conversation?.state === "ai"));
 
   return (
     <div
       style={widgetThemeStyle(config.color)}
       onKeyDown={(event) => {
-        if (event.key === "Escape") setOpen(false);
+        if (event.key === "Escape") hide();
       }}
       className={cn(
         "flex h-full w-full flex-col justify-end",
         config.position === "bottom-right" ? "items-end" : "items-start",
-        fullScreen ? null : "gap-3 p-4",
-        open && !fullScreen && "pt-8",
+        mobile ? null : "gap-3 p-4 pt-8",
       )}
     >
-      {open ? (
-        <WidgetWindow
-          appearance={appearance}
-          messages={messages}
-          showGreeting={false}
-          showSuggestedQuestions={
-            config.agentEnabled && newConversation && pending.length === 0
-          }
-          showTalkToHuman={
-            threadLoaded && canRequestHuman(config.agentEnabled, conversation)
-          }
-          status={headerStatus(
-            config.agentEnabled,
-            conversation,
-            lastMember(serverMessages),
+      {Window ? (
+        <div
+          data-open={open}
+          data-full={mobile}
+          data-side={config.position === "bottom-left" ? "left" : "right"}
+          inert={!open}
+          className={cn(
+            "widget-panel flex min-h-0 w-full flex-1 flex-col",
+            !mobile && "max-w-[400px]",
           )}
-          notice={notice}
-          connection={connectionCopy(room.status)}
-          loadError={
-            loadFailed ? { onRetry: () => void thread.refetch() } : null
-          }
-          typing={
-            room.ownerTyping
-              ? { sender: lastMember(serverMessages) }
-              : agentWorking
-                ? {
-                    sender: {
-                      name: config.agentName,
-                      avatarUrl: agentAvatarUrl,
-                    },
-                  }
-                : null
-          }
-          autoFocus
-          onClose={() => setOpen(false)}
-          onSelectQuestion={(question) => void send(question)}
-          onTalkToHuman={() => void requestHuman()}
-          onSend={send}
-          onTyping={newConversation ? undefined : room.setTyping}
-          className={
-            fullScreen
-              ? "h-full w-full rounded-none shadow-none ring-0"
-              : "min-h-0 w-full max-w-[400px] flex-1"
-          }
-        />
+        >
+          <Window
+            appearance={appearance}
+            messages={messages}
+            showGreeting={false}
+            showSuggestedQuestions={
+              config.agentEnabled && newConversation && pending.length === 0
+            }
+            showTalkToHuman={
+              threadLoaded && canRequestHuman(config.agentEnabled, conversation)
+            }
+            status={headerStatus(
+              config.agentEnabled,
+              conversation,
+              lastMember(serverMessages),
+            )}
+            notice={notice}
+            connection={connectionCopy(room.status)}
+            loadError={
+              loadFailed ? { onRetry: () => void thread.refetch() } : null
+            }
+            typing={
+              room.ownerTyping
+                ? { sender: lastMember(serverMessages) }
+                : awaitingAgent
+                  ? {
+                      sender: {
+                        name: config.agentName,
+                        avatarUrl: agentAvatarUrl,
+                      },
+                    }
+                  : null
+            }
+            threadKey={threadLoaded ? "loaded" : "loading"}
+            onClose={hide}
+            onSelectQuestion={(question) => void send(question)}
+            onTalkToHuman={() => void requestHuman()}
+            onSend={send}
+            onTyping={newConversation ? undefined : room.setTyping}
+            className={
+              mobile
+                ? "min-h-0 flex-1 rounded-none shadow-none ring-0"
+                : "min-h-0 flex-1"
+            }
+          />
+        </div>
       ) : null}
-      {fullScreen ? null : (
-        <WidgetLauncher
-          ref={launcherRef}
-          open={open}
-          unread={unread}
-          onToggle={() => setOpen(!open)}
-        />
-      )}
+      <WidgetLauncher
+        ref={launcherRef}
+        open={open}
+        unread={unread}
+        onToggle={open ? hide : show}
+        onPointerEnter={prepareWindow}
+        className={cn(
+          "widget-launcher",
+          mobile && "absolute bottom-4",
+          mobile && (config.position === "bottom-left" ? "left-4" : "right-4"),
+          mobile && phase !== "closed" && "invisible opacity-0",
+        )}
+      />
     </div>
   );
 }

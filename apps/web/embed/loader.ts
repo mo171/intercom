@@ -9,7 +9,7 @@ import {
 const script = document.currentScript;
 
 const FRAME_ATTRIBUTE = "data-movindesk-widget";
-const COLLAPSED_SIZE = 88;
+const COLLAPSED_SIZE = 84;
 const OPEN_WIDTH = 448;
 const OPEN_HEIGHT = 740;
 
@@ -87,10 +87,32 @@ function mount(appOrigin: string, workspaceId: string) {
     iframe.contentWindow?.postMessage(message, appOrigin);
   }
 
+  /**
+   * The iframe always has its open size, and while the chat is closed everything but
+   * the launcher's corner is clipped away, which also lets clicks through. Resizing it
+   * instead would make the launcher jump and cut off the window's opening.
+   */
+  function placeFrame(position: EmbedLayoutMessage["position"], open: boolean) {
+    const side = position === "bottom-left" ? "left" : "right";
+    const cut = `calc(100% - ${COLLAPSED_SIZE}px)`;
+    const corner =
+      side === "right"
+        ? `inset(${cut} 0 0 ${cut})`
+        : `inset(${cut} ${cut} 0 0)`;
+    setStyles(iframe, {
+      visibility: "visible",
+      top: "auto",
+      bottom: "0",
+      [side]: "0",
+      [side === "left" ? "right" : "left"]: "auto",
+      width: isMobile() ? "100vw" : `min(${OPEN_WIDTH}px, 100vw)`,
+      height: isMobile() ? "100dvh" : `min(${OPEN_HEIGHT}px, 100dvh)`,
+      "clip-path": open ? "none" : corner,
+    });
+  }
+
   function applyLayout() {
     if (!layout) return;
-    const side = layout.position === "bottom-left" ? "left" : "right";
-    const otherSide = side === "left" ? "right" : "left";
 
     switch (layout.state) {
       case "hidden":
@@ -99,40 +121,12 @@ function mount(appOrigin: string, workspaceId: string) {
         return;
       case "collapsed":
         unlockScroll();
-        setStyles(iframe, {
-          visibility: "visible",
-          top: "auto",
-          bottom: "0",
-          [side]: "0",
-          [otherSide]: "auto",
-          width: `${COLLAPSED_SIZE}px`,
-          height: `${COLLAPSED_SIZE}px`,
-        });
+        placeFrame(layout.position, false);
         return;
       case "open":
-        if (isMobile()) {
-          lockScroll();
-          setStyles(iframe, {
-            visibility: "visible",
-            top: "0",
-            bottom: "0",
-            left: "0",
-            right: "0",
-            width: "100vw",
-            height: "100dvh",
-          });
-        } else {
-          unlockScroll();
-          setStyles(iframe, {
-            visibility: "visible",
-            top: "auto",
-            bottom: "0",
-            [side]: "0",
-            [otherSide]: "auto",
-            width: `min(${OPEN_WIDTH}px, 100vw)`,
-            height: `min(${OPEN_HEIGHT}px, 100dvh)`,
-          });
-        }
+        if (isMobile()) lockScroll();
+        else unlockScroll();
+        placeFrame(layout.position, true);
         return;
       default: {
         const unhandled: never = layout.state;
@@ -157,7 +151,16 @@ function mount(appOrigin: string, workspaceId: string) {
     applyLayout();
   });
 
-  document.body.appendChild(iframe);
+  // The customer's own page comes first.
+  const load = () => {
+    if (document.querySelector(`iframe[${FRAME_ATTRIBUTE}]`)) return;
+    document.body.appendChild(iframe);
+  };
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(load, { timeout: 2000 });
+  } else {
+    setTimeout(load, 200);
+  }
 }
 
 function init() {

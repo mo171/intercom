@@ -152,6 +152,7 @@ export function WidgetPreview({
             <WidgetWindow
               preview
               appearance={appearance}
+              threadKey={state}
               messages={previewMessages(
                 state,
                 appearance.agentEnabled,

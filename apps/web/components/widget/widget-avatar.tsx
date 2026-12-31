@@ -1,4 +1,5 @@
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AvatarPicture } from "@/components/avatar-picture";
+import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 
 export function WidgetAvatar({
@@ -12,10 +13,11 @@ export function WidgetAvatar({
 }) {
   return (
     <Avatar className={cn("size-7", className)}>
-      <AvatarImage src={src} alt="" />
-      <AvatarFallback className="text-xs">
-        {name.trim().charAt(0).toUpperCase()}
-      </AvatarFallback>
+      <AvatarPicture
+        src={src}
+        initials={name.trim().charAt(0).toUpperCase()}
+        className="text-xs"
+      />
     </Avatar>
   );
 }

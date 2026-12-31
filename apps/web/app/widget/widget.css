@@ -9,3 +9,74 @@ html:has([data-widget-document]) body {
 html:has([data-widget-document]) nextjs-portal {
   display: none;
 }
+
+/*
+ * The window grows out of the launcher under its corner. It's always in the page,
+ * so opening only moves it, and a draft or a scroll position survives closing.
+ * Closing must fit in CLOSE_MS in widget-app.tsx.
+ */
+.widget-panel {
+  transform-origin: calc(100% - 24px) calc(100% + 36px);
+  transition:
+    transform 0.34s cubic-bezier(0.18, 1.14, 0.36, 1),
+    opacity 0.12s ease-out,
+    visibility 0s;
+}
+.widget-panel[data-side="left"] {
+  transform-origin: 24px calc(100% + 36px);
+}
+.widget-panel[data-open="false"] {
+  opacity: 0;
+  transform: scale(0.4);
+  visibility: hidden;
+  transition:
+    transform 0.2s cubic-bezier(0.4, 0, 0.9, 0.6),
+    opacity 0.14s ease-in 0.05s,
+    visibility 0s 0.2s;
+}
+/* On a phone it fills the screen, so it slides up instead. */
+.widget-panel[data-full="true"][data-open="false"] {
+  transform: translateY(32px);
+}
+@starting-style {
+  .widget-panel[data-open="true"] {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  .widget-panel[data-full="true"][data-open="true"] {
+    transform: translateY(32px);
+  }
+}
+
+.widget-launcher {
+  animation: widget-launcher-in 0.36s cubic-bezier(0.18, 1.14, 0.36, 1) both;
+}
+@keyframes widget-launcher-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+
+/* A new message rises into place. */
+.widget-message-in {
+  animation: widget-message-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes widget-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-panel,
+  .widget-panel[data-open="false"] {
+    transform: none;
+    transition: none;
+  }
+  .widget-launcher,
+  .widget-message-in {
+    animation: none;
+  }
+}

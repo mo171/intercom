@@ -5,6 +5,7 @@ import { type ReactNode, useMemo } from "react";
 import { type Components, Streamdown } from "streamdown";
 import { CitationMark } from "@/components/chat/citation-card";
 import { chatMarkdown, CITATION_HREF } from "@/lib/chat/format";
+import { useSmoothText } from "@/lib/chat/use-smooth-text";
 import { cn } from "@/lib/utils";
 
 const SAFE_LINK = /^(?:https?:|mailto:|tel:)/i;
@@ -102,6 +103,8 @@ export function ChatMarkdown<T extends Citation = Citation>({
   className?: string;
 }) {
   const marks = citations !== undefined;
+  const shown = useSmoothText(body, streaming);
+  const flowing = streaming || shown.length < body.length;
   const components = useMemo<Components>(
     () => ({
       ...TEXT_COMPONENTS,
@@ -109,7 +112,7 @@ export function ChatMarkdown<T extends Citation = Citation>({
         if (href?.startsWith(CITATION_HREF)) {
           const number = Number(href.slice(CITATION_HREF.length));
           const citation = citations?.find((c) => c.number === number);
-          if (!citation && !streaming) return null;
+          if (!citation && !flowing) return null;
           return (
             <CitationMark
               number={number}
@@ -131,17 +134,17 @@ export function ChatMarkdown<T extends Citation = Citation>({
         );
       },
     }),
-    [citations, sourceAction, streaming],
+    [citations, sourceAction, flowing],
   );
   return (
     <Streamdown
-      mode={streaming ? "streaming" : "static"}
-      isAnimating={streaming}
+      mode={flowing ? "streaming" : "static"}
+      isAnimating={flowing}
       controls={false}
       components={components}
       className={cn("space-y-2 wrap-anywhere", className)}
     >
-      {chatMarkdown(body, marks)}
+      {chatMarkdown(shown, marks)}
     </Streamdown>
   );
 }
