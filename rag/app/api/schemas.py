@@ -124,33 +124,11 @@ class IngestResult(BaseModel):
 
 
 # ---------------------------------------------------------------
-# Section 11: who is signed in
-# ---------------------------------------------------------------
-class UserOut(BaseModel):
-    id: str = Field(examples=["northwind:alice"])
-    tenant: str = Field(examples=["northwind"])
-    name: str = Field(examples=["alice"])
-    role: Literal["admin", "member"]
-    groups: list[str] = Field(description="The document groups they may read",
-                              examples=[["everyone", "hr"]])
-
-
-class TokenOut(BaseModel):
-    """POST /auth/token: send it as `Authorization: Bearer <access_token>`."""
-
-    access_token: str
-    token_type: Literal["bearer"] = "bearer"
-    expires_in: int = Field(description="Seconds until it expires: then ask for a new one")
-    user: UserOut
-
-
-# ---------------------------------------------------------------
 # GET /health and GET /health/ready
 # ---------------------------------------------------------------
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
     version: str
-    auth: Literal["off", "on"] = Field("off", description="Section 11: on = sign in first")
 
 
 class Readiness(BaseModel):

@@ -13,13 +13,13 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.language_models import FakeListChatModel
-from pydantic import SecretStr
 
 from app.api.errors import to_api_error
 from app.api.main import app as module_app
 from app.api.main import create_app
 from app.api.schemas import ChatRequest
-from app.api.services import ChatService, assemble, build_services, make_scope
+from app.api.services import ChatService, assemble, build_services
+from app.auth import Pass
 from app.graph.builder import build_graph
 from app.observability import logs
 from app.store import Scope
@@ -47,14 +47,22 @@ def api_settings(settings):
     return settings.model_copy(update={"reranker": "none"})
 
 
+class AnyPass:
+    """Lets everyone in, for WORKSPACE. What a real pass needs: tests/test_passes.py."""
+
+    def read(self, token: str) -> Pass:
+        return Pass(Scope(WORKSPACE), "answer", "req-1")
+
+
 def make_client(settings, replies, *, graph=None, store=None, embeddings=None) -> TestClient:
     """An app whose LLM answers with `replies`, in order, on an in-memory store."""
     llm = FakeListChatModel(responses=replies)
     services = assemble(settings, llm, embeddings or KeywordEmbeddings(),
-                        store or MemoryStore(), files=None)
+                        store or MemoryStore(), files=None, passes=AnyPass())
     services.chat.graph = graph or build_graph(llm, leave_retriever())
     # raise_server_exceptions=False: see the 500 response a client would get, not the crash
-    return TestClient(create_app(services), raise_server_exceptions=False)
+    return TestClient(create_app(services), raise_server_exceptions=False,
+                      headers={"Authorization": "Bearer any"})
 
 
 def read_sse(text: str) -> list[tuple[str, dict]]:
@@ -143,20 +151,13 @@ def test_small_talk_has_no_sources(api_settings):
                     "warnings": [], "blocked": None, "model": None}
 
 
-def test_the_history_and_the_scope_reach_the_graph(api_settings):
+def test_the_history_and_the_scope_reach_the_graph():
     request = ChatRequest(message="And sick leave?",
                           history=[{"role": "user", "content": "PTO?"},
                                    {"role": "assistant", "content": "24 days."}])
-    state = ChatService(None, make_scope(api_settings)).initial_state(request)
+    state = ChatService.initial_state(request, Scope(WORKSPACE))
     assert [m.type for m in state["history"]] == ["human", "ai"]
     assert state["scope"] == Scope(WORKSPACE)
-
-
-def test_without_a_workspace_nothing_is_searched(api_settings):
-    nobody = api_settings.model_copy(update={"dev_workspace_id": ""})
-    with make_client(nobody, ["documents", "x"]) as client:
-        response = client.post("/chat", json={"message": "How much leave?"})
-    assert (response.status_code, response.json()["error"]["code"]) == (500, "no_workspace")
 
 
 @pytest.mark.parametrize("body", [{}, {"message": ""}, {"message": "x" * 4001},
@@ -248,20 +249,6 @@ def test_a_failure_mid_stream_arrives_as_an_error_event(api_settings):
 # ---------------------------------------------------------------
 # API key
 # ---------------------------------------------------------------
-def test_api_key_protects_everything_but_health(api_settings):
-    locked = api_settings.model_copy(update={"api_key": SecretStr("s3cret")})
-    with make_client(locked, ["chat", "hi", "chat", "hi"]) as client:
-        assert client.get("/health").status_code == 200
-        response = client.post("/chat", json={"message": "hi"})
-        assert response.status_code == 401
-        assert response.json()["error"]["code"] == "invalid_api_key"
-        assert client.post("/chat", json={"message": "hi"},
-                           headers={"X-API-Key": "wrong"}).status_code == 401
-        assert client.post("/chat", json={"message": "hi"},
-                           headers={"X-API-Key": "s3cret"}).status_code == 200
-        assert client.get("/me").status_code == 401
-
-
 # ---------------------------------------------------------------
 # Section 7: what the UI needs from the API
 # ---------------------------------------------------------------
@@ -278,7 +265,7 @@ def test_sources_carry_their_text_relevance_and_the_queries():
 # ---------------------------------------------------------------
 def test_these_are_all_the_endpoints():
     paths = {path for path in module_app.openapi()["paths"]}
-    assert paths == {"/health", "/health/ready", "/auth/token", "/me", "/chat", "/chat/stream",
+    assert paths == {"/health", "/health/ready", "/chat", "/chat/stream",
                      "/ingest"}
 
 
@@ -287,8 +274,8 @@ def test_these_are_all_the_endpoints():
 def test_an_answer_is_one_log_line_without_the_question(log_content, expected, caplog):
     graph = build_graph(FakeListChatModel(responses=["chat", "Hello!"]), leave_retriever())
     with caplog.at_level("INFO", logger="movinmind.answers"):
-        service = ChatService(graph, lambda user: Scope(WORKSPACE), log_content=log_content)
-        service.answer(ChatRequest(message="my secret plan"))
+        service = ChatService(graph, log_content=log_content)
+        service.answer(ChatRequest(message="my secret plan"), Scope(WORKSPACE))
     (line,) = caplog.records
     assert (line.message, line.route, line.question) == ("answer", "chat", expected)
 

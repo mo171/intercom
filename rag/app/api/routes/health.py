@@ -19,9 +19,8 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 
 @router.get("", response_model=Health)
-def health(services: ServicesDep) -> Health:
-    # auth: so a client knows whether to ask for a key before anything else (Section 11)
-    return Health(version=__version__, auth=services.settings.auth)
+def health() -> Health:
+    return Health(version=__version__)
 
 
 @router.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})

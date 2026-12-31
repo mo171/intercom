@@ -1,15 +1,14 @@
 """
 The FastAPI app: MovinMind as an HTTP service.
 
-    uv run uvicorn app.api.main:app --reload      then open http://localhost:8000/docs
+    uv run uvicorn app.api.main:app --reload
 
 create_app() puts the pieces together:
 
     lifespan      build the services once at startup (graph, database, model client)
     middleware    give every request an id (X-Request-ID) and a log line
     errors        every failure → one JSON shape (errors.py)
-    routes        /health (open) · /auth/token (an API key → a token)
-                  · /chat, /ingest, /me (signed in)
+    routes        /health (open) · /chat, /ingest (with a pass signed by the website)
 """
 
 import logging
@@ -17,13 +16,13 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 
 from app import __version__
-from app.api.deps import current_user
 from app.api.errors import add_error_handlers
-from app.api.routes import auth, chat, health, ingest
+from app.api.routes import chat, health, ingest
 from app.api.services import Services, build_services
+from app.auth.passes import REQUEST_ID
 from app.config import get_settings
 from app.observability import logs, setup_logging
 
@@ -52,12 +51,15 @@ def create_app(services: Services | None = None) -> FastAPI:
         version=__version__,
         description="Chat with your documents. Answers stream as Server-Sent Events.",
         lifespan=lifespan,
+        # No public description of a private service
+        docs_url=None, redoc_url=None, openapi_url=None,
     )
 
     @app.middleware("http")
     async def observe(request: Request, call_next):
         # Keep the caller's id if it sent one, so one id follows a request across services.
-        rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        sent = request.headers.get("X-Request-ID", "")
+        rid = sent if REQUEST_ID.match(sent) else uuid.uuid4().hex[:12]
         request.state.request_id = rid
         token = logs.request_id.set(rid)  # every log line of this request carries the id
         start = time.perf_counter()
@@ -66,8 +68,7 @@ def create_app(services: Services | None = None) -> FastAPI:
             ms = (time.perf_counter() - start) * 1000  # streams: until the first byte
             log.info("%s %s %d %.0fms", request.method, request.url.path,
                      response.status_code, ms,
-                     extra={"user": getattr(request.state, "user", None) or "-",
-                            "status": response.status_code, "ms": round(ms)})
+                     extra={"status": response.status_code, "ms": round(ms)})
         finally:
             logs.request_id.reset(token)
         response.headers["X-Request-ID"] = rid
@@ -75,10 +76,9 @@ def create_app(services: Services | None = None) -> FastAPI:
 
     add_error_handlers(app)
     app.include_router(health.router)
-    app.include_router(auth.router)  # checks the API key itself, to hand out tokens
-    protected = [Depends(current_user)]  # signed in (AUTH=off: API_KEY)
-    app.include_router(chat.router, dependencies=protected)
-    app.include_router(ingest.router, dependencies=protected)
+    # Each of these routes takes a pass made for it (deps.py)
+    app.include_router(chat.router)
+    app.include_router(ingest.router)
     return app
 
 

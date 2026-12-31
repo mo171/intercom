@@ -8,6 +8,7 @@ of its own, and deletes them afterwards.
 """
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import certifi
@@ -260,6 +261,67 @@ def test_vectors_of_another_model_are_never_compared(postgres):
 def test_the_database_user_can_do_nothing_else(postgres, sql):
     with pytest.raises(psycopg.errors.InsufficientPrivilege), postgres.pool.connection() as db:
         db.execute(sql)
+
+
+def count(postgres, sql: str, workspace: UUID | None = None, *params) -> int:
+    """Run as the service's own user, with or without naming a workspace first."""
+    with postgres.pool.connection() as db, db.transaction():
+        if workspace is not None:
+            db.execute("SELECT set_config('app.workspace_id', %s, true)", (str(workspace),))
+        cursor = db.execute(sql, params)
+        return len(cursor.fetchall()) if cursor.description else cursor.rowcount
+
+
+@pytest.mark.db
+def test_a_query_that_forgets_its_filter_finds_only_the_named_workspace(postgres):
+    """The database's own lock, tested without the filters in our SQL."""
+    shop, other = postgres.workspace(), postgres.workspace()
+    add(postgres, shop, "a.md", chunk("Ours."), chunk("Ours too."))
+    add(postgres, other, "b.md", chunk("Theirs."))
+    for table, ours, theirs in (("chunks", 2, 1), ("sources", 1, 1)):
+        everything = f"SELECT id FROM {table}"
+        assert count(postgres, everything) == 0  # no workspace named: nothing
+        assert count(postgres, everything, shop) == ours
+        assert count(postgres, everything, other) == theirs
+        assert count(postgres, everything, uuid4()) == 0
+
+
+@pytest.mark.db
+def test_a_workspace_can_t_touch_another_s_rows(postgres):
+    shop, other = postgres.workspace(), postgres.workspace()
+    source = add(postgres, other, "b.md", chunk("Theirs."))
+    assert count(postgres, "DELETE FROM chunks", shop) == 0
+    assert count(postgres, "UPDATE sources SET status = 'failed'", shop) == 0
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):  # a passage for someone else
+        count(postgres, "INSERT INTO chunks (id, workspace_id, source_id, position, content, "
+              "token_count, embedding) SELECT uuidv7(), %s, %s, 9, 'Planted.', 1, "
+              "array_fill(0.1::real, ARRAY[1024])::vector", shop, other, source)
+    assert postgres.row(source) == {"status": "ready", "error": None, "chunks": 1}
+    assert texts(find(postgres, other, "theirs planted")) == ["Theirs."]
+
+
+@pytest.mark.db
+def test_the_named_workspace_ends_with_its_transaction(postgres):
+    """Connections are shared: the next request must not inherit the last one's workspace."""
+    shop = postgres.workspace()
+    add(postgres, shop, "a.md", chunk("Ours."))
+    for _ in range(12):  # more than the pool holds, so every connection has been used
+        assert len(find(postgres, shop, "ours")) == 1
+        assert count(postgres, "SELECT id FROM chunks") == 0
+
+
+@pytest.mark.db
+def test_many_workspaces_at_once_never_mix(postgres):
+    shops = [postgres.workspace() for _ in range(6)]
+    for n, shop in enumerate(shops):
+        add(postgres, shop, "a.md", chunk(f"Refund code is number{n}."))
+
+    def ask(n: int) -> bool:
+        return texts(find(postgres, shops[n % 6], "refund code")) == [
+            f"Refund code is number{n % 6}."]
+
+    with ThreadPoolExecutor(12) as threads:
+        assert all(threads.map(ask, range(90)))
 
 
 @pytest.mark.db

@@ -27,7 +27,7 @@ from collections.abc import Iterator
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import ChatServiceDep, UserDep
+from app.api.deps import AnswerPass, ServicesDep
 from app.api.errors import error_body, to_api_error
 from app.api.schemas import ChatRequest, ChatResponse
 
@@ -44,18 +44,18 @@ def sse(event: str, data: dict) -> str:
 # FastAPI runs a plain `def` route in a worker thread, so one slow answer doesn't
 # freeze the server for everyone else. (An `async def` route doing blocking work would.)
 @router.post("/chat", response_model=ChatResponse)
-def chat(body: ChatRequest, service: ChatServiceDep, user: UserDep) -> ChatResponse:
+def chat(body: ChatRequest, services: ServicesDep, caller: AnswerPass) -> ChatResponse:
     """Answer one message. The client waits until the whole answer is ready."""
-    return service.answer(body, user)  # searches only what `user` may read
+    return services.chat.answer(body, caller.scope)
 
 
 @router.post("/chat/stream", response_class=StreamingResponse,
              responses={200: {"content": {"text/event-stream": {}},
                               "description": "Server-Sent Events: step, token, done or error"}})
-def chat_stream(body: ChatRequest, service: ChatServiceDep, user: UserDep, request: Request):
+def chat_stream(body: ChatRequest, services: ServicesDep, caller: AnswerPass, request: Request):
     """Answer one message, streaming each step and each new piece of text as it happens."""
 
-    pieces = service.stream(body, user)  # a bad option fails here: a normal 4xx response
+    pieces = services.chat.stream(body, caller.scope)
 
     def events() -> Iterator[str]:
         try:

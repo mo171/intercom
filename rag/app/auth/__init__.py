@@ -1,17 +1,5 @@
-"""
-Section 11: users, tenants and access control.
+"""Who is asking: MovinDesk's website, with a pass that says for which workspace (passes.py)."""
 
-    users.py    who: users of tenants, their roles and groups, API keys (hashed)
-    tokens.py   proof of who, for a few minutes: signed JWTs
-    access.py   what they may find and do
+from app.auth.passes import InvalidPass, Pass, PassReader, Purpose
 
-Authentication = WHO are you? (an API key or a token)
-Authorization  = WHAT may you do? (your tenant, groups and role)
-"""
-
-from app.auth.access import AccessDenied, require_admin, scope_of
-from app.auth.tokens import InvalidToken, issue_token, read_token
-from app.auth.users import User, UserStore, check_name
-
-__all__ = ["AccessDenied", "InvalidToken", "User", "UserStore", "check_name",
-           "issue_token", "read_token", "require_admin", "scope_of"]
+__all__ = ["InvalidPass", "Pass", "PassReader", "Purpose"]

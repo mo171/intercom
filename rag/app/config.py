@@ -81,20 +81,10 @@ class Settings(BaseSettings):
     grade_documents: bool = True
     max_retries: int = 1
 
-    # ---- API ----
-    # AUTH=off: if set, every request must send it in the X-API-Key header.
-    api_key: SecretStr | None = None
-
-    # ---- Users and tenants ----
-    # off  development only: every request is DEV_WORKSPACE_ID's
-    # on   every request is made by a user of a workspace, and only ever finds that
-    #      workspace's documents, in the groups the user belongs to
-    auth: Literal["off", "on"] = "off"
-    users_db: str = "storage/users.db"  # users and the hashes of their API keys
-    # Signs the tokens (JWT, HS256): a secret of at least 32 characters
-    jwt_secret: SecretStr | None = None
-    jwt_minutes: int = 30  # a token works this long; then the client asks for a new one
-    dev_workspace_id: str = ""  # AUTH=off: the workspace whose documents are searched
+    # ---- Who may call ----
+    # The website's public keys, "<id>:<public>", separated by commas. Every request needs a
+    # pass signed with one of them (app/auth/passes.py).
+    rag_public_keys: str = ""
 
     # ---- Evaluation ----
     judge_model: str = ""  # grades the answers in evals/. Empty = LLM_MODEL
@@ -134,12 +124,6 @@ class Settings(BaseSettings):
             raise ValueError(f"REDACT: unknown kinds {sorted(unknown)}")
         if any(len(p) != 3 for p in self.model_prices.values()):
             raise ValueError("MODEL_PRICES: each model needs [input, cached input, output]")
-        if self.jwt_minutes < 1:
-            raise ValueError("JWT_MINUTES must be 1 or more")
-        if self.auth == "on":
-            secret = self.jwt_secret.get_secret_value() if self.jwt_secret else ""
-            if len(secret) < 32:
-                raise ValueError("AUTH=on needs JWT_SECRET: at least 32 random characters")
         return self
 
 

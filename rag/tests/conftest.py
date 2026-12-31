@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from tests.fakes import WORKSPACE, NetworkBlocked
+from tests.fakes import NetworkBlocked
 
 TESTS = Path(__file__).parent
 LAYERS = {"db": "uses the development database (packages/db/.env and .env)",
@@ -84,7 +84,7 @@ def settings() -> Settings:
     No passage grading (it adds a reply to every script; tests/test_graph.py covers it) and
     no picture descriptions (tests/test_multimodal.py passes a fake describer)."""
     return Settings(_env_file=None, gemini_api_key="sk-test-not-a-real-key",
-                    dev_workspace_id=str(WORKSPACE), grade_documents=False,
+                    grade_documents=False,
                     image_descriptions="off")
 
 

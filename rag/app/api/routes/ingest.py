@@ -6,17 +6,15 @@ work is DONE, not before: Cloud Run pauses a server between requests, so work le
 might never finish. The source's row says how it went, and so does the answer.
 """
 
-from uuid import UUID
-
 from fastapi import APIRouter
 
-from app.api.deps import ServicesDep, UserDep
+from app.api.deps import IngestPass, ServicesDep
 from app.api.schemas import IngestRequest, IngestResult
 
 router = APIRouter(tags=["ingest"])
 
 
 @router.post("/ingest", response_model=IngestResult)
-def ingest(body: IngestRequest, services: ServicesDep, user: UserDep) -> IngestResult:
-    """Index a source of the caller's workspace. Another workspace's source answers 404."""
-    return services.ingest.index(UUID(str(body.source_id)), user)
+def ingest(body: IngestRequest, services: ServicesDep, caller: IngestPass) -> IngestResult:
+    """Index a source of the pass's workspace. Another workspace's source answers 404."""
+    return services.ingest.index(body.source_id, caller.scope)

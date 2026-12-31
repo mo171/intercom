@@ -35,7 +35,7 @@ SECRET = (r"\bsk-[A-Za-z0-9_-]{16,}"                  # OpenAI-style keys
           r"|\bdm_[A-Za-z0-9_-]{16,}"                  # MovinMind's own API keys (Section 11)
           r"|\bAKIA[0-9A-Z]{16}\b"                     # AWS access keys
           r"|\bgh[pousr]_[A-Za-z0-9]{30,}"             # GitHub tokens
-          r"|\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}"  # JWTs (Section 11's tokens)
+          r"|\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}"  # JWTs, such as our passes
           r"|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)"
           r"|(?i:\b(password|passwd|pwd)\s*[:=]\s*\S+)")
 PATTERNS = {

@@ -7,10 +7,16 @@ A search runs two searches in ONE round trip and merges their rankings:
     by keywords   full-text search over the headings and the text ("MFA", "S1042")
     merged        Reciprocal Rank Fusion: score = Σ 1 / (60 + rank)
 
-Both look only at the scope's workspace and groups, inside the database: another workspace's
-chunks are never candidates. The vector search is exact, not approximate: it first takes the
+Two locks keep workspaces apart. Every statement below names its workspace. And every
+request first tells the database which workspace it is for (NAME_WORKSPACE): Neon's row rules then
+hide every other workspace's rows from this service, so a statement that forgot its filter
+would find nothing.
+
+The vector search is exact, not approximate: it first takes the
 workspace's chunks, then ranks them.
 """
+
+from uuid import UUID
 
 import certifi
 from langchain_core.documents import Document
@@ -80,6 +86,14 @@ WHERE id = %(source)s AND workspace_id = %(workspace)s AND revision = %(revision
 RETURNING id
 """
 
+NAME_WORKSPACE = "SELECT set_config('app.workspace_id', %s, true)"  # true: this transaction
+
+VECTORS = """
+SELECT c.section, c.content, c.embedding::text AS vector
+FROM chunks c JOIN sources s ON s.id = c.source_id
+WHERE c.source_id = %s AND c.workspace_id = %s AND split_part(s.index_version, '/', 1) = %s
+"""
+
 INSERT = """
 INSERT INTO chunks (id, workspace_id, source_id, position, content, token_count, embedding,
   section, page, content_type, access_group, flagged)
@@ -101,8 +115,7 @@ def make_pool(url: str) -> ConnectionPool:
     return ConnectionPool(
         url, min_size=1, max_size=5, timeout=10, open=True,
         check=ConnectionPool.check_connection,  # Neon may have slept since the last use
-        # autocommit: a search is one statement, so it needs no transaction around it (that
-        # would be two more round trips). Replacing passages opens its own.
+        # autocommit: each batch, or each transaction() block, is its own transaction.
         kwargs={"autocommit": True, "row_factory": dict_row, "connect_timeout": 10,
                 "sslmode": "verify-full", "sslrootcert": certifi.where(),
                 # Neon's pooler shares server connections between clients
@@ -115,38 +128,47 @@ class PostgresStore:
         every source, so a later change of settings shows what to index again."""
         self.pool, self.model, self.version = pool, model, version
 
+    def _ask(self, workspace_id: UUID, statement: str, params) -> list[dict]:
+        """One statement that can see this workspace and no other.
+
+        Both lines go to the database as one batch (a pipeline), which Postgres runs as one
+        transaction: the setting is gone when it ends, so the next user of the connection
+        starts with nothing."""
+        with self.pool.connection() as db:
+            with db.pipeline():
+                db.execute(NAME_WORKSPACE, (str(workspace_id),))
+                cursor = db.execute(statement, params)
+            return cursor.fetchall()
+
     # ---- questions ----
     def search(self, scope: Scope, question: str, vector: list[float],
                k: int) -> list[Document]:
-        with self.pool.connection() as db:
-            rows = db.execute(SEARCH, {
-                "workspace": scope.workspace_id, "groups": list(scope.groups),
-                "model": self.model, "vector": vector_text(vector), "question": question,
-                "k": k, "rrf": RRF_K}).fetchall()
+        rows = self._ask(scope.workspace_id, SEARCH, {
+            "workspace": scope.workspace_id, "groups": list(scope.groups),
+            "model": self.model, "vector": vector_text(vector), "question": question,
+            "k": k, "rrf": RRF_K})
         return [to_document(row) for row in rows]
 
     # ---- indexing ----
-    def claim(self, workspace_id, source_id) -> Claim | None:
-        with self.pool.connection() as db:
-            row = db.execute(CLAIM, (source_id, workspace_id)).fetchone()
-        return row and Claim(
+    def claim(self, workspace_id: UUID, source_id: UUID) -> Claim | None:
+        rows = self._ask(workspace_id, CLAIM, (source_id, workspace_id))
+        if not rows:
+            return None
+        row = rows[0]
+        return Claim(
             source_id=row["id"], workspace_id=row["workspace_id"], revision=row["revision"],
             kind=row["kind"], name=row["name"], storage_key=row["storage_key"],
             text=row["text"], group=row["access_group"])
 
     def vectors_of(self, claim: Claim) -> dict[tuple[str | None, str], str]:
-        with self.pool.connection() as db:
-            rows = db.execute(
-                "SELECT c.section, c.content, c.embedding::text AS vector "
-                "FROM chunks c JOIN sources s ON s.id = c.source_id "
-                "WHERE c.source_id = %s AND c.workspace_id = %s "
-                "AND split_part(s.index_version, '/', 1) = %s",
-                (claim.source_id, claim.workspace_id, self.model)).fetchall()
+        rows = self._ask(claim.workspace_id, VECTORS,
+                         (claim.source_id, claim.workspace_id, self.model))
         return {(row["section"], row["content"]): row["vector"] for row in rows}
 
     def complete(self, claim: Claim, chunks: list[Chunk], *, etag: str | None = None,
                  size: int | None = None, notes: tuple[str, ...] = ()) -> bool:
         with self.pool.connection() as db, db.transaction():  # all of it, or none of it
+            db.execute(NAME_WORKSPACE, (str(claim.workspace_id),))
             saved = db.execute(COMPLETE, {
                 **self._key(claim), "size": size, "count": len(chunks), "etag": etag,
                 "version": self.version, "notes": list(notes)}).fetchone()
@@ -161,8 +183,7 @@ class PostgresStore:
             return True
 
     def fail(self, claim: Claim, reason: str) -> bool:
-        with self.pool.connection() as db:
-            return db.execute(FAIL, {**self._key(claim), "reason": reason}).fetchone() is not None
+        return bool(self._ask(claim.workspace_id, FAIL, {**self._key(claim), "reason": reason}))
 
     def ping(self) -> None:
         with self.pool.connection() as db:

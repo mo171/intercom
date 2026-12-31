@@ -7,8 +7,8 @@ Services: what the API does, with no HTTP in sight.
 A route is handed its service (deps.py), and a service is handed its providers
 (assemble). So the tests run the whole API on a fake model and an in-memory store.
 
-Every method that reads or changes data takes the USER (None = AUTH=off). What a user may
-see is decided in one place: app/auth/access.py.
+Every method that reads or changes data takes the caller's Scope, which comes from the pass
+(app/auth/passes.py) and from nowhere else.
 """
 
 import logging
@@ -29,9 +29,9 @@ from app.api.schemas import (
     SourceOut,
     StepOut,
     UsageOut,
-    UserOut,
 )
-from app.auth import User, UserStore, require_admin, scope_of
+from app.auth import PassReader
+from app.auth.passes import public_keys
 from app.config import Settings
 from app.generation.streaming import stream_graph
 from app.graph.builder import graph_from_settings
@@ -57,20 +57,17 @@ log = logging.getLogger("movinmind.answers")
 class ChatService:
     """Answer one message: all at once (answer) or piece by piece (stream)."""
 
-    def __init__(self, graph, scope: Callable[[User | None], Scope], *,
-                 preview: Callable[[str], str] | None = None,
+    def __init__(self, graph, *, preview: Callable[[str], str] | None = None,
                  prices: dict[str, Price] | None = None, log_content: bool = False):
-        self.scope = scope  # who is asking → what may be searched
         self.graph = graph  # built once at startup, shared by every request
         self.preview = preview  # the output guard, on the text while it streams
         self.prices, self.log_content = prices, log_content
 
-    def initial_state(self, request: ChatRequest, user: User | None = None) -> dict:
+    @staticmethod
+    def initial_state(request: ChatRequest, scope: Scope) -> dict:
         roles = {"user": HumanMessage, "assistant": AIMessage}
-        state = {"question": request.message,
-                 "history": [roles[m.role](m.content) for m in request.history]}
-        state["scope"] = self.scope(user)
-        return state
+        return {"question": request.message, "scope": scope,
+                "history": [roles[m.role](m.content) for m in request.history]}
 
     @staticmethod
     def to_response(result: dict, usage: Usage | None = None) -> ChatResponse:
@@ -119,23 +116,17 @@ class ChatService:
         log.info("answer", extra=fields)
         return response
 
-    def answer(self, request: ChatRequest, user: User | None = None) -> ChatResponse:
-        state, tracker = self.initial_state(request, user), UsageTracker()
-        logs.user_id.set(user.id if user else "-")
+    def answer(self, request: ChatRequest, scope: Scope) -> ChatResponse:
+        state, tracker = self.initial_state(request, scope), UsageTracker()
+        logs.workspace.set(str(scope.workspace_id))
         result = self.graph.invoke(state, config={"callbacks": [tracker]})
         return self.finished(request, result, tracker, new_request_id())
 
-    def stream(self, request: ChatRequest,
-               user: User | None = None) -> Iterator[tuple[str, dict]]:
+    def stream(self, request: ChatRequest, scope: Scope) -> Iterator[tuple[str, dict]]:
         """(event name, data) pairs: step… token… done. routes/chat.py sends them as SSE."""
-        # Not a generator itself: a request that isn't allowed raises HERE, while the route
-        # can still answer with a 4xx status. Inside the stream it is only an error event.
-        return self._events(request, self.initial_state(request, user), user)
-
-    def _events(self, request: ChatRequest, state: dict,
-                user: User | None) -> Iterator[tuple[str, dict]]:
         shown, tracker, request_id = "", UsageTracker(), new_request_id()
-        logs.user_id.set(user.id if user else "-")
+        state = self.initial_state(request, scope)
+        logs.workspace.set(str(scope.workspace_id))
         for event in stream_graph(self.graph, state, self.preview, {"callbacks": [tracker]}):
             if event.kind == "step":
                 step = {"node": event.node}
@@ -164,14 +155,13 @@ def usage_out(usage: Usage) -> UsageOut:
 # Indexing
 # ---------------------------------------------------------------
 class IngestService:
-    def __init__(self, indexer: Indexer, scope: Callable[[User | None], Scope]):
-        self.indexer, self.scope = indexer, scope
+    def __init__(self, indexer: Indexer):
+        self.indexer = indexer
 
-    def index(self, source_id: UUID, user: User | None = None) -> IngestResult:
-        if user is not None:
-            require_admin(user)
+    def index(self, source_id: UUID, scope: Scope) -> IngestResult:
+        logs.workspace.set(str(scope.workspace_id))
         try:
-            result = self.indexer.index(self.scope(user).workspace_id, source_id)
+            result = self.indexer.index(scope.workspace_id, source_id)
         except SourceNotFound:
             raise ApiError(404, "source_not_found", f"No source {source_id}.") from None
         return IngestResult(**asdict(result))
@@ -186,25 +176,13 @@ class Services:
     chat: ChatService
     ingest: IngestService
     store: SourceStore
-    users: UserStore | None = None  # AUTH=on only
-
-
-def make_scope(settings: Settings) -> Callable[[User | None], Scope]:
-    """Who is asking → what may be searched. AUTH=off: the development workspace."""
-    def scope(user: User | None) -> Scope:
-        if user is not None:
-            return scope_of(user)
-        try:
-            return Scope(UUID(settings.dev_workspace_id))
-        except ValueError:
-            raise ApiError(500, "no_workspace", "AUTH=off needs DEV_WORKSPACE_ID.") from None
-
-    return scope
+    passes: PassReader
 
 
 def missing_settings(settings: Settings) -> list[str]:
     """What this server can't work without. All of it is named at once."""
     needed = {"GEMINI_API_KEY": settings.gemini_api_key, "DATABASE_URL": settings.database_url,
+              "RAG_PUBLIC_KEYS": settings.rag_public_keys,
               "AWS_ENDPOINT_URL_S3": settings.aws_endpoint_url_s3,
               "AWS_ACCESS_KEY_ID": settings.aws_access_key_id,
               "AWS_SECRET_ACCESS_KEY": settings.aws_secret_access_key.get_secret_value()}
@@ -215,35 +193,24 @@ def build_services(settings: Settings) -> Services:
     """The real ones. Fails at startup with a clear message, not at the first question."""
     if missing := missing_settings(settings):
         raise RuntimeError(f"not set: {', '.join(missing)}. See .env.example.")
+    keys = public_keys(settings.rag_public_keys)
     pool = make_pool(settings.database_url.get_secret_value())
     store = PostgresStore(pool, model=model_version(settings), version=index_version(settings))
     return assemble(settings, get_llm(settings), get_embeddings(settings), store,
-                    BucketFiles.from_settings(settings))
+                    BucketFiles.from_settings(settings), PassReader(keys))
 
 
 def assemble(settings: Settings, llm: BaseChatModel, embeddings: Embeddings,
-             store: SourceStore, files: Files, users: UserStore | None = None) -> Services:
+             store: SourceStore, files: Files, passes: PassReader) -> Services:
     """The services around these providers. The tests pass fakes."""
-    if users is None and settings.auth == "on":
-        users = UserStore.from_settings(settings)
-    scope = make_scope(settings)
     retriever = ScopedRetriever(store=store, embeddings=embeddings, k=settings.fetch_k)
     preview = OutputGuard.from_settings(settings).preview if settings.output_guard else None
     return Services(
         settings=settings,
-        chat=ChatService(graph_from_settings(retriever, llm, settings), scope, preview=preview,
+        chat=ChatService(graph_from_settings(retriever, llm, settings), preview=preview,
                          prices=price_table(settings.model_prices),
                          log_content=settings.log_content),
-        ingest=IngestService(Indexer(store, files, embeddings, settings, llm), scope),
+        ingest=IngestService(Indexer(store, files, embeddings, settings, llm)),
         store=store,
-        users=users,
+        passes=passes,
     )
-
-
-def user_out(user: User | None, settings: Settings) -> UserOut:
-    """GET /me. AUTH=off: one local user who may do everything."""
-    if user is None:
-        return UserOut(id="local", tenant=settings.dev_workspace_id, name="local", role="admin",
-                       groups=["everyone"])
-    return UserOut(id=user.id, tenant=user.tenant, name=user.name, role=user.role,
-                   groups=user.can_read())

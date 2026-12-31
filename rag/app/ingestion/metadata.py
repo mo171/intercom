@@ -9,14 +9,10 @@
 | row           | loaders.py    | 2                               | "Row 2" in citations (CSV)  |
 | content_type  | loaders.py    | "text", "table" or "image"      | filtering, the UI (Sec. 10) |
 | table, figure | loaders.py    | 1                               | "Table 1", "Figure 2" (PDF) |
-| image         | loaders.py    | "report-p2-1.png"               | the UI shows the picture    |
 | section       | chunker.py    | "Leave > Annual leave"          | citations, better retrieval |
 | start_index   | chunker.py    | 1840                            | stable chunk ids            |
-| ingested_at   | pipeline.py   | "2026-12-12"                    | freshness, re-ingest checks |
-| tenant        | pipeline.py   | "northwind"                     | access control (Sec. 11)    |
-| group         | pipeline.py   | "everyone" or "hr"              | access control (Sec. 11)    |
 
-Section 3 uses these keys to FILTER searches (e.g. only file_type == "pdf").
+The store keeps section, page, content_type and the scan's warning (app/store/types.py).
 """
 
 from collections.abc import Mapping

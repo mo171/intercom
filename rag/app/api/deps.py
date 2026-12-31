@@ -1,91 +1,47 @@
-"""
-Dependencies: what a route needs, handed to it by FastAPI.
+"""What a route needs, handed to it by FastAPI: the services, and the caller's pass.
 
-    @router.post("/chat")
-    def chat(body: ChatRequest, service: ChatService = Depends(get_chat_service)): ...
+The services are built once, when the server starts (main.py), and kept on app.state."""
 
-FastAPI calls get_chat_service() for each request and passes the result in. The route
-doesn't know where the service came from, so a test can swap it:
-
-    app.dependency_overrides[get_chat_service] = lambda: FakeChatService()
-
-The services themselves are built ONCE when the server starts (main.py's lifespan) and
-kept on app.state: building a graph or opening a database per request would be slow.
-"""
-
-import secrets
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import Depends, Request
-from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.errors import ApiError
-from app.api.services import ChatService, Services
-from app.auth import InvalidToken, User, read_token
+from app.api.services import Services
+from app.auth import InvalidPass, Pass, Purpose
+from app.observability import logs
+
+bearer = HTTPBearer(auto_error=False)  # Authorization: Bearer <pass>
 
 
 def get_services(request: Request) -> Services:
     return request.app.state.services
 
 
-def get_chat_service(services: Annotated[Services, Depends(get_services)]) -> ChatService:
-    return services.chat
-
-
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)  # adds 🔒 to /docs
-bearer = HTTPBearer(auto_error=False)  # Authorization: Bearer <token>  (Section 11)
-
-
-def require_api_key(
-    services: Annotated[Services, Depends(get_services)],
-    key: Annotated[str | None, Depends(api_key_header)],
-) -> None:
-    """AUTH=off: if API_KEY is set in .env, every request must send it in X-API-Key.
-
-    Every answer costs model tokens: an open endpoint on the internet is a bill anyone
-    can run up. One shared key says "someone we trust", not WHO: Section 11's AUTH=on
-    gives every user their own key.
-    """
-    expected = services.settings.api_key
-    if expected is None:
-        return  # no key configured: open, fine on your own machine
-    # compare_digest takes the same time whatever the input: no timing hints to attackers
-    if key is None or not secrets.compare_digest(key, expected.get_secret_value()):
-        raise ApiError(401, "invalid_api_key", "Send a valid key in the X-API-Key header.")
-
-
-def current_user(
-    request: Request,
-    services: Annotated[Services, Depends(get_services)],
-    key: Annotated[str | None, Depends(api_key_header)],
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
-) -> User | None:
-    """Section 11: WHO is asking. None when AUTH=off (one company, no accounts).
-
-    AUTH=on: a token (Authorization: Bearer ...) or the user's own API key (X-API-Key).
-    FastAPI runs this once per request, however many routes and dependencies ask for it.
-    """
-    settings = services.settings
-    if settings.auth == "off":
-        require_api_key(services, key)
-        return None
-    if credentials is not None:
-        try:
-            user = read_token(credentials.credentials, settings.jwt_secret.get_secret_value())
-        except InvalidToken as error:
-            raise ApiError(401, "invalid_token", f"{error}. POST /auth/token for a new one.") \
-                from None
-    elif key is not None:
-        user = services.users.user_for_key(key)
-        if user is None:  # the same answer for "no such key" and "revoked": no hints
-            raise ApiError(401, "invalid_api_key", "This API key is not valid.")
-    else:
-        raise ApiError(401, "not_authenticated",
-                       "Sign in: send your API key (X-API-Key) or a token (Bearer).")
-    request.state.user = user.id  # for the log line (main.py)
-    return user
-
-
 ServicesDep = Annotated[Services, Depends(get_services)]
-ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
-UserDep = Annotated[User | None, Depends(current_user)]  # Section 11
+
+
+def pass_for(purpose: Purpose) -> Callable[..., Pass]:
+    """The caller's pass, if it is valid and made for this purpose."""
+
+    def check(services: ServicesDep, sent: Annotated[
+            HTTPAuthorizationCredentials | None, Depends(bearer)]) -> Pass:
+        if sent is None:
+            raise ApiError(401, "no_pass", "Send a pass: Authorization: Bearer <pass>.")
+        try:
+            found = services.passes.read(sent.credentials)
+        except InvalidPass as error:
+            # The reason is for our log. The caller only learns that it wasn't accepted.
+            logs.api.warning("pass refused", extra={"reason": str(error)})
+            raise ApiError(401, "invalid_pass", "This pass is not valid.") from None
+        if found.purpose != purpose:
+            raise ApiError(403, "wrong_purpose", f"This pass is not for {purpose!r}.")
+        return found
+
+    return check
+
+
+AnswerPass = Annotated[Pass, Depends(pass_for("answer"))]
+IngestPass = Annotated[Pass, Depends(pass_for("ingest"))]

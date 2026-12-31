@@ -23,7 +23,9 @@ from datetime import UTC, datetime
 
 # The request being served (set by the API middleware). "-" outside a request.
 request_id: contextvars.ContextVar[str] = contextvars.ContextVar("request_id", default="-")
-user_id: contextvars.ContextVar[str] = contextvars.ContextVar("user_id", default="-")
+workspace: contextvars.ContextVar[str] = contextvars.ContextVar("workspace", default="-")
+
+api = logging.getLogger("movinmind.api")
 
 # Everything a LogRecord has anyway: not copied as an extra field.
 STANDARD = set(vars(logging.LogRecord("", 0, "", 0, "", (), None))) | {
@@ -38,7 +40,7 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
             "request_id": request_id.get(),
-            "user": user_id.get(),
+            "workspace": workspace.get(),
         }
         data |= {k: v for k, v in vars(record).items()
                  if k not in STANDARD and not k.startswith("_")}
