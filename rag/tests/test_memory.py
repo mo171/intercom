@@ -277,20 +277,3 @@ def test_without_an_llm_it_only_trims():
 # ---------------------------------------------------------------
 # The CLI reads the same store
 # ---------------------------------------------------------------
-def test_cli_lists_and_shows_saved_conversations(settings, tmp_path, monkeypatch, capsys):
-    from app import cli
-
-    sqlite = settings.model_copy(update={"sqlite_path": str(tmp_path / "s.db")})
-    monkeypatch.setattr(cli, "get_settings", lambda: sqlite)
-    memory = ConversationMemory.from_settings(sqlite, llm=None)
-    session = memory.start()
-    memory.remember(session.id, "How much PTO?", "24 days.")
-
-    cli.cmd_sessions(None)
-    listing = capsys.readouterr().out
-    assert "1 conversation(s) in sqlite" in listing and session.id in listing
-    cli.cmd_sessions(session.id)
-    shown = capsys.readouterr().out
-    assert "How much PTO?" in shown and "2 messages stored" in shown
-    with pytest.raises(SystemExit, match="No saved conversation"):
-        cli.cmd_sessions("nope")

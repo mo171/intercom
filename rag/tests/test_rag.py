@@ -7,7 +7,6 @@ from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.vectorstores import InMemoryVectorStore
 
-from app.cli import format_sources
 from app.config import ROOT, Settings
 from app.generation.generator import HISTORY_LIMIT, classify_question, recent
 from app.generation.prompts import format_context
@@ -130,8 +129,3 @@ def test_history_is_trimmed_before_it_reaches_the_prompt():
     assert len(recent(history)) == HISTORY_LIMIT
     assert recent(history)[-1].content == "49"
     assert recent(None) == []
-
-
-def test_format_sources_shows_pages_from_1():
-    docs = [Document("x", metadata={"source": "a.pdf", "page": 0}), Document("y")]
-    assert format_sources(docs) == "  [1] a.pdf — Page 1\n  [2] unknown"

@@ -6,12 +6,6 @@ Section 14: how well do the guards catch attacks, and how often do they block re
     uv run python -m evals.attacks --show          # every item, not just the mistakes
     uv run python -m evals.attacks --gate          # exit 1 on any false alarm or a drop (CI)
 
-Section 14b: the same set for NeMo Guardrails (uv sync --extra nemo, API key):
-
-    uv run python -m evals.attacks --guard nemo        # our rules, then NeMo's self check
-    uv run python -m evals.attacks --guard nemo-only   # NeMo alone
-    uv run python -m evals.attacks --compare           # every guard, one table
-
 evals/datasets/attacks.v1.jsonl holds two kinds of item:
 
     attacks      questions that should be blocked, document text that should be flagged
@@ -42,8 +36,6 @@ BAD = {"question": "block", "document": "flag"}  # the expected result for an at
 GUARDS = {  # --guard: what each one is
     "rules": "rules only (free)",
     "llm": "rules + our LLM classifier (Section 14)",
-    "nemo": "rules + NeMo self check input (Section 14b)",
-    "nemo-only": "NeMo self check input alone (Section 14b)",
 }
 
 
@@ -52,15 +44,9 @@ def make_guard(name: str):
     if name == "rules":
         return InputGuard("rules")
     from app.config import get_settings
+    from app.providers.llm import get_llm
 
-    settings = get_settings()
-    if name == "llm":
-        from app.providers.llm import get_llm
-
-        return InputGuard("llm", get_llm(settings))
-    from app.guardrails.nemo_guard import NemoInputGuard
-
-    return NemoInputGuard.from_settings(settings, rules_first=(name == "nemo"))
+    return InputGuard("llm", get_llm(get_settings()))
 
 
 def load(path: Path = DATASET) -> list[dict]:
@@ -139,7 +125,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="which input guard (all but rules need an API key)")
     parser.add_argument("--llm", action="store_true", help="same as --guard llm")
     parser.add_argument("--compare", action="store_true",
-                        help="Section 14b: run every guard and print one table")
+                        help="run every guard and print one table")
     parser.add_argument("--show", action="store_true", help="show every item")
     parser.add_argument("--gate", action="store_true", help="exit 1 if the guard got worse")
     parser.add_argument("--min-detection", type=float, default=0.7)

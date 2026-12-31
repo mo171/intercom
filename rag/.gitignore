@@ -242,8 +242,6 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 
-# Streamlit
-.streamlit/secrets.toml
 
 # Slides are kept locally, not in git
 *.pptx

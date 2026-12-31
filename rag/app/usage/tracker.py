@@ -17,7 +17,7 @@ One tracker per request: it is cheap, and requests never mix their numbers.
 
 What it can't see: embedding calls (no callbacks in LangChain; they cost ~1/10 of a cent
 per thousand questions with gemini-embedding-2) and calls made by other libraries
-with their own HTTP clients (NeMo's IORails engine, Section 14b).
+with their own HTTP clients (none today).
 """
 
 import threading

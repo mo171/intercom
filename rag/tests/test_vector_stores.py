@@ -149,15 +149,3 @@ def test_empty_filter_means_no_filter():
 # ---------------------------------------------------------------
 # ANN theory, made concrete (scripts/ann_demo.py)
 # ---------------------------------------------------------------
-def test_ivf_trades_recall_for_speed():
-    from scripts.ann_demo import IVFIndex, exact_search, make_data, recall
-
-    vectors, queries = make_data(n=3000, dim=16, queries=20)
-    index = IVFIndex(vectors, n_lists=30)
-
-    for query in queries:
-        truth = exact_search(vectors, query, k=5)
-        everything, scanned_all = index.search(query, k=5, nprobe=30)
-        _, scanned_one = index.search(query, k=5, nprobe=1)
-        assert recall(everything, truth) == 1.0  # searching every list = exact search
-        assert scanned_one < scanned_all  # one list = far fewer vectors compared

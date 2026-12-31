@@ -1,9 +1,0 @@
-# Grafana loads every dashboard JSON in this folder at startup (and every 30 s after).
-apiVersion: 1
-providers:
-  - name: movinmind
-    folder: MovinMind
-    type: file
-    updateIntervalSeconds: 30
-    options:
-      path: /var/lib/grafana/dashboards

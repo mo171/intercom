@@ -12,7 +12,6 @@ from langchain_core.language_models import FakeListChatModel
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.vectorstores import InMemoryVectorStore
 
-from app.cli import cmd_ask, cmd_prompts
 from app.generation.citations import check_citations, quote_in
 from app.generation.generator import NO_ANSWER, Citation, RagAnswer, parse_answer
 from app.generation.prompts import PROMPT_DIR, get_prompt, load_prompt, versions
@@ -82,14 +81,6 @@ def test_v2_has_the_four_parts_of_a_rag_prompt():
     assert "<context>" in prompt.human
     # The question comes AFTER the context: the last thing the model reads.
     assert prompt.human.index("{context}") < prompt.human.index("{question}")
-
-
-def test_cli_lists_and_prints_prompts(capsys):
-    cmd_prompts(None, "latest")
-    listing = capsys.readouterr().out
-    assert "rag_answer   v1, v2" in listing and "router" in listing
-    cmd_prompts("rag_answer", "v1")
-    assert "[system]" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------
@@ -222,16 +213,3 @@ def test_chat_replies_stream_as_plain_text(retriever):
     graph = build_graph(FakeListChatModel(responses=["chat", "Hello there!"]), retriever)
     texts = [e.data for e in stream_graph(graph, {"question": "Hi"}) if e.kind == "text"]
     assert texts[-1] == "Hello there!"
-
-
-def test_cli_streams_the_answer_and_shows_the_checks(retriever, capsys):
-    reply = as_json(True, "You get 24 days [1].", (1, "24 days of paid leave"), (1, "30 days"))
-    graph = build_graph(FakeListChatModel(responses=["documents", reply]), retriever)
-
-    answer = cmd_ask("paid leave days", graph, trace=True)
-    out = capsys.readouterr().out
-    assert answer == "You get 24 days [1]."
-    assert "🤖 You get 24 days [1]." in out
-    assert "generate   → answerable: True, 2 citations (1 quotes verified)" in out
-    assert "✓ “24 days of paid leave”" in out
-    assert "⚠ quote not found in the passage: “30 days”" in out

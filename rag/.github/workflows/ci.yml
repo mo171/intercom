@@ -9,8 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # Section 14b: with NeMo Guardrails, so tests/test_nemo.py runs instead of skipping
-      - run: uv sync --extra nemo
+      - run: uv sync
       - name: Lint
         run: uv run ruff check .
       - name: Unit tests (offline, no API key) + coverage floor (pyproject.toml)

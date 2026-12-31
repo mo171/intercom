@@ -25,7 +25,6 @@ from PIL import Image
 
 from app.api.main import create_app
 from app.api.services import ChatService, DocumentService, Services
-from app.cli import filters_from
 from app.config import ROOT, Settings
 from app.generation.generator import describe_image
 from app.generation.prompts import load_prompt
@@ -358,17 +357,6 @@ def test_images_are_served_and_nothing_else_is(settings, tmp_path):
         assert client.get("/images/..%2Fsecret.png").status_code == 404
 
 
-def test_the_api_and_cli_accept_a_content_type_filter():
-    from app.api.schemas import Filters
-
-    assert Filters(content_type=["table"]).as_dict() == {"content_type": ["table"]}
-
-    class Args:
-        source, file_type, content_type = None, None, ["image"]
-
-    assert filters_from(Args) == {"content_type": ["image"]}
-
-
 def test_images_are_upload_types_now():
     from app.ingestion.loaders import SUPPORTED
 
@@ -383,20 +371,3 @@ def test_the_sample_folder_loads_with_the_report(tmp_path):
 # ---------------------------------------------------------------
 # GraphRAG (scripts/graphrag_demo.py): the concept, in a few lines
 # ---------------------------------------------------------------
-def test_a_knowledge_graph_answers_by_walking_edges(database):
-    from scripts.graphrag_demo import KnowledgeGraph, graph_from_database
-
-    graph = KnowledgeGraph()
-    graph.add("Tom Becker", "works in", "Engineering")
-    graph.add("Engineering", "is headed by", "Sofia Rossi")
-    graph.add("Sofia Rossi", "is based in", "Seattle")
-    question = "Who heads the department Tom Becker works in?"
-    assert graph.entities_in(question) == ["tom becker"]
-    assert graph.around(["tom becker"], hops=1) == [("Tom Becker", "works in", "Engineering")]
-    two_hops = graph.around(["tom becker"], hops=2)
-    assert ("Engineering", "is headed by", "Sofia Rossi") in two_hops  # the answer: 2 hops
-    assert ("Sofia Rossi", "is based in", "Seattle") not in two_hops  # 3 hops away
-
-    database.ensure()
-    company = graph_from_database(database.path)
-    assert ("Engineering", "is headed by", "Sofia Rossi") in company.around(["tom becker"])

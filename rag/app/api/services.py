@@ -640,8 +640,7 @@ def server_info(services: Services, version: str) -> ServerInfo:
                      f"{s.default_tenant}") if s.auth == "on" else "off (one company)",
             "guardrails": (f"input {s.input_guard} · documents {s.scan_documents} · output "  # 14
                            + (f"on · grounding {s.grounding_check}" if s.output_guard
-                              else "off")
-                           + (" · NeMo output check" if s.nemo_output_check else "")),  # 14b
+                              else "off")),
             "cache": s.cache + (f" · threshold {s.semantic_cache_threshold:g}"  # Section 15
                                 if s.cache == "semantic" else "")
                      + (f" · {s.cache_ttl_hours:g} h" if s.cache != "off" else ""),

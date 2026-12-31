@@ -12,7 +12,6 @@ from app.ingestion.loaders import SUPPORTED, load_csv, load_docx, load_file, loa
 from app.ingestion.metadata import source_label
 from app.ingestion.pipeline import chunk_id, chunk_path, ingest
 from app.providers.vectorstore import get_vector_store
-from scripts.compare_chunking import chunk_stats, evaluate
 
 SAMPLE = ROOT / "data" / "sample"
 
@@ -166,12 +165,3 @@ def test_ingest_stores_rich_metadata(tmp_path):
 # ---------------------------------------------------------------
 # The chunking experiment (scripts/compare_chunking.py)
 # ---------------------------------------------------------------
-def test_experiment_scores_hits_and_rank():
-    chunks = [Document("Paid leave: 24 days."), Document("Gym: 50 USD per month.")]
-    questions = [{"question": "Paid leave: 24 days.", "expect": "24 days"},
-                 {"question": "Unrelated", "expect": "not in any chunk"}]
-
-    score = evaluate(chunks, questions, DeterministicFakeEmbedding(size=32), top_k=1)
-
-    assert score == {"hit_rate": 0.5, "mrr": 0.5}  # identical text embeds identically → rank 1
-    assert chunk_stats(chunks) == {"chunks": 2, "avg_chars": 21, "max_chars": 22}

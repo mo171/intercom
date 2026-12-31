@@ -25,7 +25,6 @@ dependencies = [
     "python-docx>=1.2.0",
     "python-dotenv>=1.2.4",
     "pyyaml>=6.0",
-    "streamlit>=1.68.0",
 ]
 
 [project.optional-dependencies]
@@ -42,11 +41,6 @@ redis = [
 ]
 postgres = [
     "psycopg[binary]>=3.2",
-]
-# Section 14b: NeMo Guardrails (INPUT_GUARD=nemo, evals.attacks --guard nemo, evals.nemo_eval)
-#   uv sync --extra nemo
-nemo = [
-    "nemoguardrails>=0.25.0",
 ]
 # Section 16: send traces to Google Cloud Trace (OTEL_EXPORTER=gcp)
 #   uv sync --extra gcp

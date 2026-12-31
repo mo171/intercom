@@ -128,7 +128,7 @@ ANSWER_SETTINGS = ("llm_model", "embedding_model", "retrieval_mode", "top_k", "f
                    "reranker", "query_transform", "parent_context", "rag_prompt_version",
                    "min_relevance", "orchestration", "grade_documents", "model_routing",
                    "strong_model", "context_token_budget", "max_answer_tokens", "redact",
-                   "grounding_check", "output_guard", "nemo_output_check", "default_tenant")
+                   "grounding_check", "output_guard", "default_tenant")
 
 
 def cache_namespace(settings: Settings) -> str:
@@ -203,15 +203,6 @@ def make_guards(settings: Settings, llm: BaseChatModel) -> dict:
     """Section 14: INPUT_GUARD and OUTPUT_GUARD → the guards build_graph() takes."""
     input_guard = None if settings.input_guard == "off" else InputGuard(settings.input_guard, llm)
     output_guard = OutputGuard.from_settings(settings) if settings.output_guard else None
-    if settings.input_guard == "nemo" or settings.nemo_output_check:
-        # Section 14b: NeMo Guardrails (uv sync --extra nemo). One NeMo app for both sides
-        from app.guardrails.nemo_guard import NemoInputGuard, NemoOutputGuard, NemoRails
-
-        nemo = NemoRails.from_settings(settings)
-        if settings.input_guard == "nemo":
-            input_guard = NemoInputGuard(nemo)
-        if settings.nemo_output_check:
-            output_guard = NemoOutputGuard(nemo, output_guard)
     return {"input_guard": input_guard, "output_guard": output_guard}
 
 

@@ -302,13 +302,3 @@ def test_every_expected_answer_is_in_the_sample_documents():
     questions = json.loads((ROOT / "data" / "eval" / "retrieval_questions.json").read_text("utf-8"))
     missing = [q["expect"] for q in questions if " ".join(q["expect"].split()).lower() not in text]
     assert missing == []
-
-
-def test_experiment_scores_keyword_search():
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from compare_retrieval import run_keywords
-
-    chunks = [doc("MFA is mandatory."), doc("Paid leave is 24 days.")]
-    questions = [{"question": "Is MFA required?", "expect": "MFA is mandatory"},
-                 {"question": "What is PTO?", "expect": "Paid leave"}]
-    assert run_keywords(chunks, questions, top_k=1) == {"hit_rate": 0.5, "mrr": 0.5}

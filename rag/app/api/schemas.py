@@ -160,7 +160,7 @@ class ChatResponse(BaseModel):
     # Section 14: guardrails
     warnings: list[str] = Field([], description="What the output guard took out, and "
                                 "grounding problems (numbers not in the passages...)")
-    blocked: Literal["injection", "harmful", "private_data", "policy"] | None = Field(
+    blocked: Literal["injection", "harmful", "private_data"] | None = Field(
         None, description="Why the input guard refused the message (route = blocked)")
     # Section 15: performance and cost
     cached: Literal["exact", "semantic"] | None = Field(
