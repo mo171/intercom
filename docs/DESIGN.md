@@ -142,23 +142,26 @@ The glow is reserved for **one** primary action per screen.
 
 All animations are Tailwind theme tokens (`--animate-*` with `@keyframes` inside `@theme`), so they're used as utilities: `animate-reveal`, `animate-headline`, and so on. The easing is `ease-out-expo` (`cubic-bezier(0.22, 1, 0.36, 1)`).
 
-| Utility                | Effect                                             | Duration | Used for                  |
-| ---------------------- | -------------------------------------------------- | -------- | ------------------------- |
-| `animate-slide-down`   | Fade in from 18px above                            | 0.7s     | Header                    |
-| `animate-reveal`       | Fade in from 22px below, scale 0.98, blur 6px      | 0.85s    | Trust row, subhead, stats |
-| `animate-headline`     | Fade in from 14px below                            | 0.85s    | Each headline line        |
-| `animate-reveal-pulse` | Reveal that overshoots to scale 1.03, then settles | 1.1s     | Primary CTA               |
-| `animate-overlay-in`   | Fade in                                            | 0.28s    | Mobile menu backdrop      |
-| `animate-menu-in`      | Fade in from 12px above, scale 0.97                | 0.38s    | Mobile menu sheet         |
-| `animate-link-in`      | Fade in from 8px below                             | 0.4s     | Mobile menu links         |
+| Utility              | Effect                                        | Duration | Used for             |
+| -------------------- | --------------------------------------------- | -------- | -------------------- |
+| `animate-slide-down` | Fade in from 18px above                       | 0.7s     | Auth logo            |
+| `animate-reveal`     | Fade in from 22px below, scale 0.98, blur 6px | 0.85s    | Auth card, subhead   |
+| `animate-headline`   | Fade in from 14px below                       | 0.85s    | Auth headline lines  |
+| `animate-overlay-in` | Fade in                                       | 0.28s    | Mobile menu backdrop |
+| `animate-menu-in`    | Fade in from 12px above, scale 0.97           | 0.38s    | Mobile menu sheet    |
+| `animate-link-in`    | Fade in from 8px below                        | 0.4s     | Mobile menu links    |
 
-**Choreography.** Delays are set per element with `[animation-delay:…]` or an inline `animationDelay`: header 0s, trust row 0.05s, headline lines 0.12s and 0.3s, subhead 0.28s, CTA 0.4s, stats 0.5s + 0.08s each. Stat values count up with an ease-out cubic curve once they're 25% visible.
+**Choreography.** The landing page loads with one calm fade: hero and stats together (`animate-appear`, 1.1s, rising 8px), while the video fades in over 1s once it has a frame. The header doesn't animate, and its columns are sized so nothing moves when the account buttons appear. No count-ups, blur or overshoot. The auth pages keep their short stagger.
 
 **Rules**
 
-- Every animated element also gets `motion-reduce:animate-none`, which shows its final state. The stats count-up jumps straight to the final value.
+- Every animated element also gets `motion-reduce:animate-none`, which shows its final state.
 - Animate `opacity`, `transform`, and `filter` only. Hover lifts use the separate `translate`/`scale` properties so they don't fight the entrance keyframes.
 - Hover feedback is small: a 1–2px lift, a 2–4% scale, or an opacity change.
+
+### Moving between pages
+
+`PageTransition` wraps the landing page, the auth pages and the docs as a whole. The old page fades out in 0.16s and the new one fades in and rises 10px in 0.45s, using React's `ViewTransition` (no library). Switching between docs pages is instant, and the dashboard doesn't use transitions.
 
 ### Dashboard motion
 
@@ -226,13 +229,13 @@ The trust row is an `AvatarGroup` of `Avatar`s, each an `ink` ring (1px `ink-lin
 | `mobile-menu.tsx`      | Burger and menu sheet (client component)                                                |
 | `hero.tsx`             | Trust row, headline, subhead, CTA                                                       |
 | `trust-row.tsx`        | Avatar group and trust pill                                                             |
-| `stats.tsx`            | Four stats with count-up (client component)                                             |
+| `stats.tsx`            | Four stats                                                                              |
 
 **Below the first screen**, in order: `showcase.tsx` (one conversation from both sides, in three scenarios), `steps.tsx` (setup in three steps, with a working accent picker), `team.tsx`, `pricing.tsx`, `questions.tsx` and `closing.tsx`. Their copy lives in `story-content.ts`.
 
 - Product scenes are built from the shadcn chat components (`Message`, `Bubble`, `Marker`, `Attachment`, `Trace`), not screenshots, so they follow the theme and stay sharp. Keep their wording the same as the app's.
 - Color still comes from the video: `Dusk` is a still of it, used behind the showcase and the closing call to action. Never put text on its bright upper half.
-- The only motion is the showcase conversation (`animate-message`), which plays once in view and again when a scenario is picked. Sections don't animate in.
+- Blocks ease up 20px once as they scroll into view (`Reveal`, 0.7s, with a 90ms stagger inside a row). A product scene appears as one piece, never message by message.
 - Prices in `story-content.ts` must match the plans in Kinde.
 
 ### Docs (`app/docs/`, `components/docs/`)
