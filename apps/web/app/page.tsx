@@ -35,7 +35,7 @@ export default function HomePage() {
             <Hero />
             <Stats />
           </div>
-          <div className="rounded-t-[28px] bg-background pt-4 text-foreground md:pt-8">
+          <div className="isolate overflow-clip rounded-t-[28px] bg-background pt-4 text-foreground md:pt-8">
             <Showcase />
             <Steps />
             <Team />

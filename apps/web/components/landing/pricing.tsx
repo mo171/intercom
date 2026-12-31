@@ -21,6 +21,7 @@ export function Pricing() {
       id={sections.pricing}
       headline={pricing.headline}
       subhead={pricing.subhead}
+      horizon
     >
       <div className="grid gap-4 md:grid-cols-2 md:gap-6">
         {pricing.plans.map((plan, i) => (

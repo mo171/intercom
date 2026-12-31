@@ -236,6 +236,7 @@ The trust row is an `AvatarGroup` of `Avatar`s, each an `ink` ring (1px `ink-lin
 - Product scenes are built from the shadcn chat components (`Message`, `Bubble`, `Marker`, `Attachment`, `Trace`), not screenshots, so they follow the theme and stay sharp. Keep their wording the same as the app's.
 - Color still comes from the video: `Dusk` is a still of it, used behind the showcase and the closing call to action. Never put text on its bright upper half.
 - Blocks ease up 20px once as they scroll into view (`Reveal`, 0.7s, with a 90ms stagger inside a row). A product scene appears as one piece, never message by message.
+- In the dark theme, one band of light opens the pricing section: `Horizon`, the lit lower half of the video, in extra space above the headline. Keep it to that one section, and never put text on it.
 - Prices in `story-content.ts` must match the plans in Kinde.
 
 ### Docs (`app/docs/`, `components/docs/`)
