@@ -177,8 +177,9 @@ export function DataTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => (
-            <TableRow key={row[0]} className="hover:bg-transparent">
+          {rows.map((row, rowIndex) => (
+            // Labels can repeat or be empty, and rows never move.
+            <TableRow key={rowIndex} className="hover:bg-transparent">
               {row.map((cell, i) => (
                 <TableCell
                   key={i}
