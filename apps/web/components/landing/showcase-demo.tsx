@@ -8,13 +8,7 @@ import {
   SearchIcon,
   SplitIcon,
 } from "lucide-react";
-import {
-  type CSSProperties,
-  type ReactNode,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
@@ -50,21 +44,6 @@ type Avatars = {
   inbox: string[];
 };
 
-const FIRST_MESSAGE_MS = 250;
-const BETWEEN_MESSAGES_MS = 750;
-
-/** Messages arrive one after another, on both sides at the same moment. */
-function arrival(index: number, playing: boolean) {
-  return {
-    className: cn(playing && "animate-message motion-reduce:animate-none"),
-    style: playing
-      ? {
-          animationDelay: `${FIRST_MESSAGE_MS + index * BETWEEN_MESSAGES_MS}ms`,
-        }
-      : undefined,
-  };
-}
-
 export function ShowcaseDemo({
   backdrop,
   accentStyle,
@@ -74,29 +53,8 @@ export function ShowcaseDemo({
   accentStyle: CSSProperties;
   avatars: Avatars;
 }) {
-  const [playing, setPlaying] = useState(false);
-  const stageRef = useRef<HTMLDivElement>(null);
-
-  // The conversation is complete in the server's HTML and plays once it
-  // scrolls into view. Only the stage's top edge shows at that point.
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return;
-      observer.disconnect();
-      setPlaying(true);
-    });
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, []);
-
   return (
-    <Tabs
-      defaultValue={showcase.scenarios[0]?.id}
-      onValueChange={() => setPlaying(true)}
-      className="gap-6 md:gap-8"
-    >
+    <Tabs defaultValue={showcase.scenarios[0]?.id} className="gap-6 md:gap-8">
       <TabsList
         variant="line"
         aria-label="What the agent does"
@@ -116,10 +74,7 @@ export function ShowcaseDemo({
         ))}
       </TabsList>
 
-      <div
-        ref={stageRef}
-        className="relative isolate overflow-hidden rounded-3xl bg-black ring-1 ring-foreground/10"
-      >
+      <div className="relative isolate overflow-hidden rounded-3xl bg-black ring-1 ring-foreground/10">
         <div className="absolute inset-0 -z-10">{backdrop}</div>
         {showcase.scenarios.map((scenario) => (
           <TabsContent
@@ -128,16 +83,8 @@ export function ShowcaseDemo({
             style={accentStyle}
             className="grid gap-4 p-4 sm:p-6 md:grid-cols-[minmax(0,1fr)_300px] md:items-end lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6 lg:p-10"
           >
-            <InboxWindow
-              scenario={scenario}
-              avatars={avatars}
-              playing={playing}
-            />
-            <WidgetWindow
-              scenario={scenario}
-              avatars={avatars}
-              playing={playing}
-            />
+            <InboxWindow scenario={scenario} avatars={avatars} />
+            <WidgetWindow scenario={scenario} avatars={avatars} />
           </TabsContent>
         ))}
       </div>
@@ -151,11 +98,9 @@ const windowClass =
 function InboxWindow({
   scenario,
   avatars,
-  playing,
 }: {
   scenario: Scenario;
   avatars: Avatars;
-  playing: boolean;
 }) {
   const firstQuestion = scenario.messages.find((m) => m.author === "visitor");
   return (
@@ -195,12 +140,7 @@ function InboxWindow({
 
         <div className="hidden min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 md:flex">
           {scenario.messages.map((message, i) => (
-            <InboxMessage
-              key={i}
-              message={message}
-              avatars={avatars}
-              {...arrival(i, playing)}
-            />
+            <InboxMessage key={i} message={message} avatars={avatars} />
           ))}
         </div>
 
@@ -370,11 +310,9 @@ function InboxMessage({ message, avatars, className, style }: MessageProps) {
 function WidgetWindow({
   scenario,
   avatars,
-  playing,
 }: {
   scenario: Scenario;
   avatars: Avatars;
-  playing: boolean;
 }) {
   return (
     <div
@@ -404,12 +342,7 @@ function WidgetWindow({
           {demoStore.greeting}
         </WidgetReply>
         {scenario.messages.map((message, i) => (
-          <WidgetMessage
-            key={i}
-            message={message}
-            avatars={avatars}
-            {...arrival(i, playing)}
-          />
+          <WidgetMessage key={i} message={message} avatars={avatars} />
         ))}
       </div>
 
