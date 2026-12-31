@@ -14,7 +14,6 @@ The events, in order:
             {"node": "route", "route": "chat"}   (route also says which way it went)
     token   {"text": " days"}                  new characters of the answer
     done    {ChatResponse}                     the final answer, citations and sources
-                                               (with a session_id: already saved to it)
     error   {"code": ..., "message": ...}      something failed (instead of done)
 
 Why SSE and not WebSockets? The answer flows one way, server → client, and SSE is just
@@ -25,12 +24,11 @@ import json
 import logging
 from collections.abc import Iterator
 
-from fastapi import APIRouter, BackgroundTasks, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
-from starlette.background import BackgroundTask
 
 from app.api.deps import ChatServiceDep, UserDep
-from app.api.errors import count_error, error_body, to_api_error
+from app.api.errors import error_body, to_api_error
 from app.api.schemas import ChatRequest, ChatResponse
 
 router = APIRouter(tags=["chat"])
@@ -46,12 +44,9 @@ def sse(event: str, data: dict) -> str:
 # FastAPI runs a plain `def` route in a worker thread, so one slow answer doesn't
 # freeze the server for everyone else. (An `async def` route doing blocking work would.)
 @router.post("/chat", response_model=ChatResponse)
-def chat(body: ChatRequest, service: ChatServiceDep, user: UserDep,
-         background: BackgroundTasks) -> ChatResponse:
+def chat(body: ChatRequest, service: ChatServiceDep, user: UserDep) -> ChatResponse:
     """Answer one message. The client waits until the whole answer is ready."""
-    response = service.answer(body, user)  # Section 11: searches only what `user` may read
-    background.add_task(service.compact, body)  # Section 8: after the response is sent
-    return response
+    return service.answer(body, user)  # searches only what `user` may read
 
 
 @router.post("/chat/stream", response_class=StreamingResponse,
@@ -70,14 +65,11 @@ def chat_stream(body: ChatRequest, service: ChatServiceDep, user: UserDep, reque
             # The 200 status and headers are already sent: too late for an error status.
             # So the error travels as an event, and the client must handle it.
             error = to_api_error(exc)
-            count_error(request, error.code)  # Section 16: a 200 that failed still counts
             if error.status >= 500:
                 log.error("stream %s failed", request.state.request_id, exc_info=exc)
             yield sse("error", error_body(error, request)["error"])
 
     # A sync generator: Starlette pulls it in a worker thread, like a `def` route.
-    # background: once the stream has ended, summarize a long conversation (Section 8)
     return StreamingResponse(events(), media_type="text/event-stream",
-                             background=BackgroundTask(service.compact, body),
                              headers={"Cache-Control": "no-cache",
                                       "X-Accel-Buffering": "no"})  # nginx: don't buffer

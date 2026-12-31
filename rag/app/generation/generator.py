@@ -19,7 +19,6 @@ from app.generation.prompts import (
     RETRY_PROMPT,
     ROUTER_PROMPT,
     SQL_PROMPT,
-    SUMMARY_PROMPT,
     format_context,
     get_prompt,
 )
@@ -27,9 +26,7 @@ from app.generation.prompts import (
 HISTORY_LIMIT = 10  # only the last 10 messages go into the prompt (keeps prompts small)
 NO_ANSWER = "I don't know based on the documents."
 
-# Section 9: two more places to look. ("agent": the agent decided, not the router.)
-Route = Literal["documents", "database", "web", "chat"]
-ROUTES: tuple[Route, ...] = ("documents", "database", "web", "chat")
+Route = Literal["documents", "chat"]
 
 
 def recent(history: list[BaseMessage] | None) -> list[BaseMessage]:
@@ -43,15 +40,15 @@ def recent(history: list[BaseMessage] | None) -> list[BaseMessage]:
 def classify_question(
     llm: BaseChatModel, question: str, history: list[BaseMessage] | None = None
 ) -> Route:
-    """Ask the LLM where to look: documents, database, web, or nowhere (chat)."""
+    """Ask the LLM: small talk, or something to look up in the documents?"""
     chain = ROUTER_PROMPT | llm | StrOutputParser()
     reply = chain.invoke({"question": question, "history": recent(history)}).strip().lower()
     # When unsure, search the documents: an extra search is safer than a made-up answer.
-    return next((route for route in ROUTES if reply.startswith(route)), "documents")
+    return "chat" if reply.startswith("chat") else "documents"
 
 
 def chat_reply(llm: BaseChatModel, question: str, history: list[BaseMessage] | None = None) -> str:
-    """A direct reply without documents: small talk and general-knowledge questions."""
+    """A direct reply without documents: greetings and thanks."""
     chain = CHAT_PROMPT | llm | StrOutputParser()
     return chain.invoke({"question": question, "history": recent(history)})
 
@@ -103,23 +100,14 @@ def parse_answer(text: str) -> RagAnswer:
         )
 
 
-def summarize_conversation(llm: BaseChatModel, summary: str, messages: list[BaseMessage]) -> str:
-    """Section 8: the running summary so far + older messages → one updated summary."""
-    text = "\n".join(f"{'User' if m.type == 'human' else 'Assistant'}: {m.content}"
-                     for m in messages)
-    chain = SUMMARY_PROMPT | llm | StrOutputParser()
-    return chain.invoke({"summary": summary or "(none yet)", "messages": text}).strip()
-
-
 def generate_answer(
     llm: BaseChatModel,
     question: str,
     documents: list[Document],
     history: list[BaseMessage] | None = None,
-    prompt_version: str = "latest",
 ) -> RagAnswer:
     """Answer from the numbered context chunks, with citations (prompts/rag_answer.*.yaml)."""
-    chain = answer_chain(llm, get_prompt("rag_answer", prompt_version))
+    chain = answer_chain(llm, get_prompt("rag_answer"))
     return chain.invoke(
         {"context": format_context(documents), "question": question, "history": recent(history)}
     )

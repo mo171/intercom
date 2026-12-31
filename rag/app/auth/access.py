@@ -46,18 +46,6 @@ def scoped(filters: Filters | None, user: User | None) -> Filters | None:
     return {**filters, **access_filter(user)}
 
 
-def allowed_routes(user: User | None, database_tenant: str) -> list[str] | None:
-    """Where this user's questions may go. None = everywhere (AUTH=off).
-
-    The company database (SQL_DATABASE) belongs to ONE tenant: everyone else loses the
-    database route, so they can't read another company's people and expense claims.
-    """
-    if user is None:
-        return None
-    routes = ["chat", "documents", "web"]
-    return routes + ["database"] if user.tenant == database_tenant else routes
-
-
 def require_admin(user: User | None) -> None:
     if user is not None and not user.is_admin:
         raise AccessDenied("only an admin of the tenant may do this")

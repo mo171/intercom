@@ -3,7 +3,6 @@ Shared test setup. Section 13 organises the tests in three layers:
 
     layer          folder              runs                          needs
     unit           tests/*.py          always (pytest)               nothing: offline, free
-    integration    tests/integration/  pytest --integration          Docker: qdrant, postgres, redis
     live           tests/live/         pytest --live                 GEMINI_API_KEY (free quota)
 
 The folder decides the layer (pytest_collection_modifyitems below), so a test can't
@@ -25,8 +24,7 @@ from app.config import Settings
 from tests.fakes import NetworkBlocked
 
 TESTS = Path(__file__).parent
-LAYERS = {"integration": "needs Docker services: docker compose up -d qdrant postgres redis",
-          "live": "calls Gemini (needs GEMINI_API_KEY, uses the free daily quota)"}
+LAYERS = {"live": "calls Gemini (needs GEMINI_API_KEY, uses the free daily quota)"}
 
 
 def pytest_addoption(parser):
@@ -54,14 +52,14 @@ LOCAL = {"127.0.0.1", "::1", "localhost"}  # this machine: asyncio uses it on Wi
 @pytest.fixture(autouse=True)
 def no_network(request, monkeypatch):
     if any(request.node.get_closest_marker(layer) for layer in LAYERS):
-        return  # integration and live tests talk to real services on purpose
+        return  # live tests talk to the real service on purpose
     connect, connect_ex = socket.socket.connect, socket.socket.connect_ex
 
     def check(address):
         host = address[0] if isinstance(address, tuple) else None  # None: a Unix socket
         if host is not None and host not in LOCAL:
             raise NetworkBlocked(f"a unit test tried to connect to {address}. Use a fake "
-                                 "(tests/fakes.py), or move the test to tests/integration/")
+                                 "(tests/fakes.py), or move the test to tests/live/")
 
     def guarded(sock, address):
         check(address)
@@ -76,21 +74,9 @@ def no_network(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_disk_caches(monkeypatch):
-    """Section 15: tests never read or write storage/cache.db and storage/usage.db, and the
-    answer cache is off unless a test turns it on: a test asking the same question twice
-    expects two answers from its scripted LLM, not one and a cache hit.
-
-    Section 16: nor storage/feedback.db, and no trace ever leaves a test (TRACING=off).
-    Section 17: nor storage/index.db."""
-    monkeypatch.setenv("CACHE", "off")
-    monkeypatch.setenv("CACHE_DB", ":memory:")
-    monkeypatch.setenv("USAGE_DB", ":memory:")
-    monkeypatch.setenv("FEEDBACK_DB", ":memory:")
-    monkeypatch.setenv("TRACING", "off")
-    # Section 17: the document index in memory; ingestion in the test's own process
+def no_disk_index(monkeypatch):
+    """Tests never read or write storage/index.db."""
     monkeypatch.setenv("INDEX_DB", ":memory:")
-    monkeypatch.setenv("INGEST_QUEUE", "inline")
 
 
 # ---------------------------------------------------------------
@@ -98,16 +84,12 @@ def no_disk_caches(monkeypatch):
 # ---------------------------------------------------------------
 @pytest.fixture
 def settings() -> Settings:
-    """Settings for tests: a dummy key, and never read your real .env file.
+    """Settings for tests: a dummy key, and never your real .env file.
 
-    Section 9's extras are off: no web search (tests never touch the network), no company
-    database, no grading (the earlier sections' tests script every LLM reply, and grading
-    adds one). tests/test_agentic.py switches them on where it needs them.
-    Section 10: no image descriptions (one vision call per image); tests/test_multimodal.py
-    passes a fake describer instead."""
+    No passage grading (it adds a reply to every script; tests/test_graph.py covers it) and
+    no picture descriptions (tests/test_multimodal.py passes a fake describer)."""
     return Settings(_env_file=None, gemini_api_key="sk-test-not-a-real-key",
-                    web_search="off", sql_database="", grade_documents=False,
-                    image_descriptions="off")
+                    grade_documents=False, image_descriptions="off")
 
 
 @pytest.fixture

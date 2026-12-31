@@ -26,7 +26,6 @@ from evals.metrics import (
     score_example,
     summarize,
 )
-from evals.ragas_eval import to_samples
 from evals.synthetic import draft_questions
 from tests.fakes import FixedRetriever
 
@@ -265,15 +264,3 @@ def test_synthetic_questions_with_an_invented_quote_are_dropped():
     assert dropped == 1 and len(kept) == 1
     assert kept[0].kind == "synthetic" and kept[0].evidence == ["24 days of paid leave"]
     assert kept[0].id.startswith("syn-how-much-time") and kept[0].sources == ["handbook.md"]
-
-
-def test_a_report_becomes_ragas_samples_for_answered_questions_only(tmp_path):
-    save_dataset([example(id="a", reference="24 days."),
-                  example(id="b", question="CEO?", answerable=False)], tmp_path / "set.jsonl")
-    report = {"dataset": "set.jsonl", "rows": [
-        {"id": "a", "answer": "24 days [1].", "contexts": ["24 days of leave"]},
-        {"id": "b", "answer": "I don't know", "contexts": []},
-    ]}
-    assert to_samples(report, tmp_path) == [{
-        "user_input": "How many leave days?", "retrieved_contexts": ["24 days of leave"],
-        "response": "24 days [1].", "reference": "24 days."}]

@@ -10,7 +10,6 @@ swap the paid, slow, random parts for free, fast, repeatable ones:
                               RuleLLM                 a reply chosen by what the prompt says
     GeminiEmbeddings          KeywordEmbeddings       similar words → similar vectors
     the hybrid retriever      FixedRetriever          the passages; the queries it got
-    Tavily / DuckDuckGo       FakeWeb                 one result page, or an error
 
 A fake is only useful if it behaves like the real thing on what your code relies on.
 tests/test_contracts.py runs the SAME checks on a fake and on the real provider.
@@ -29,8 +28,6 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
-
-from app.tools.web import WebSearchError, web_document
 
 
 # ---------------------------------------------------------------
@@ -220,22 +217,6 @@ class FixedRetriever(BaseRetriever):
 
 def passages(*texts: str, source: str = "handbook.md", section: str = "Leave") -> list[Document]:
     return [Document(t, metadata={"source": source, "section": section}) for t in texts]
-
-
-class FakeWeb:
-    """A web search with no network: one page per query, or an error."""
-
-    name = "fake-web"
-
-    def __init__(self, fail: bool = False):
-        self.fail, self.queries = fail, []
-
-    def search(self, query: str, k: int) -> list[Document]:
-        self.queries.append(query)
-        if self.fail:
-            raise WebSearchError("rate limited")
-        return [web_document("Berlin weather", "https://example.com/weather",
-                             "Berlin: 4°C and cloudy today.")]
 
 
 # ---------------------------------------------------------------

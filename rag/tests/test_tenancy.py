@@ -1,11 +1,10 @@
 """Section 11: users, tenants and access control.
 
 The rule under test: a user finds ONLY their own tenant's chunks, in groups they belong
-to, and only their own conversations, jobs and images. Each test tries to break it.
+to, and only their own jobs and images. Each test tries to break it.
 Offline: fake embeddings, a rule-based fake LLM, in-memory stores.
 """
 
-import sqlite3
 import time
 from pathlib import Path
 
@@ -27,22 +26,14 @@ from app.auth import (
     InvalidToken,
     User,
     UserStore,
-    allowed_routes,
     issue_token,
     read_token,
     scoped,
 )
 from app.config import Settings
-from app.graph.agent import usable
-from app.graph.nodes import make_route_node
 from app.ingestion.pipeline import chunk_id, ingest
-from app.memory import ConversationMemory
-from app.memory.store import InMemorySessionStore, SqliteSessionStore
 from app.providers.vectorstore import delete_chunks
-from app.retrieval.corpus import Corpus
-from app.retrieval.parents import ParentExpander
 from app.retrieval.retriever import make_retriever
-from app.tools.agent import make_tools
 
 SECRET = "a-test-secret-that-is-long-enough-0123456789"
 EMBEDDINGS = DeterministicFakeEmbedding(size=32)
@@ -58,7 +49,7 @@ class RuleLLM(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
         text = " ".join(str(m.content) for m in messages)
-        reply = self.route if "You decide where a chatbot" in text else ANSWER
+        reply = self.route if "You sort the user's latest message" in text else ANSWER
         return ChatResult(generations=[ChatGeneration(message=AIMessage(reply))])
 
     @property
@@ -133,24 +124,6 @@ def test_the_scope_is_added_and_cannot_be_chosen_by_the_request():
             scoped(sneaky, BOB)
 
 
-def test_the_database_belongs_to_one_tenant():
-    assert "database" in allowed_routes(BOB, "northwind")
-    assert "database" not in allowed_routes(CAROL, "northwind")
-    assert allowed_routes(None, "northwind") is None  # AUTH=off: everything
-
-    route = make_route_node(RuleLLM(route="database"), {"documents", "chat", "database"})
-    update = route({"question": "How many people work in Berlin?", "routes": ["documents"]})
-    assert update["route"] == "documents" and "not allowed" in update["actions"][0]
-
-
-def test_the_agent_never_sees_a_tool_its_user_may_not_use():
-    database = type("Db", (), {"schema": lambda self: "CREATE TABLE t (x)"})()
-    tools = make_tools(make_retriever(InMemoryVectorStore(EMBEDDINGS), Settings(
-        _env_file=None)), database=database)
-    assert [t.name for t in usable(tools, None)] == ["search_documents", "query_database"]
-    assert [t.name for t in usable(tools, ["chat", "documents", "web"])] == ["search_documents"]
-
-
 # ---------------------------------------------------------------
 # Where: ingestion and the vector store
 # ---------------------------------------------------------------
@@ -205,37 +178,9 @@ def test_both_searches_keep_to_the_scope(settings, tenants, mode):
         assert {(d.metadata["tenant"], d.metadata["source"]) for d in found} == sources
 
 
-def test_parent_sections_are_never_joined_across_tenants(tenants):
-    hit = next(Document(r["text"], metadata=r["metadata"]) for r in tenants.store.values()
-               if r["metadata"]["tenant"] == "bramblewood")
-    parent = ParentExpander(Corpus(tenants)).expand([hit])[0]
-    assert "30 days" in parent.page_content and "24 days" not in parent.page_content
-
-
 def test_deleting_one_tenant_leaves_the_others(tenants):
     delete_chunks(tenants, {"tenant": "northwind"})
     assert {m["tenant"] for m in stored(tenants)} == {"bramblewood"}
-
-
-# ---------------------------------------------------------------
-# Sessions: each user's own
-# ---------------------------------------------------------------
-def test_an_old_session_database_gets_an_owner_column(tmp_path):
-    path = tmp_path / "old.db"
-    old = sqlite3.connect(path)
-    old.execute("CREATE TABLE movinmind_sessions (id TEXT PRIMARY KEY, title TEXT NOT NULL, "
-                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, summary TEXT NOT NULL "
-                "DEFAULT '', summarized INTEGER NOT NULL DEFAULT 0)")
-    old.execute("INSERT INTO movinmind_sessions (id, title, created_at, updated_at) "
-                "VALUES ('s1', 'before', 't', 't')")
-    old.commit()
-    old.close()
-
-    store = SqliteSessionStore(sqlite3.connect(path, check_same_thread=False))
-    mine = store.create("mine", owner="northwind:bob")
-    assert store.get("s1").owner == ""  # nobody's: no signed-in user sees it
-    assert [s.id for s in store.list(owner="northwind:bob")] == [mine.id]
-    assert {s.id for s in store.list()} == {"s1", mine.id}
 
 
 # ---------------------------------------------------------------
@@ -247,7 +192,7 @@ def api(settings, tenants, tmp_path):
     carol (bramblewood admin). Yields (client, {name: api key}, services)."""
     on = settings.model_copy(update={
         "auth": "on", "jwt_secret": SecretStr(SECRET), "reranker": "none",
-        "retrieval_mode": "vector", "query_transform": "none", "top_k": 10,
+        "retrieval_mode": "vector", "top_k": 10,
         "upload_dir": str(tmp_path / "uploads"), "image_dir": str(tmp_path / "images")})
     users = UserStore.in_memory()
     keys = {}
@@ -255,8 +200,7 @@ def api(settings, tenants, tmp_path):
                                        ("northwind", "bob", "member", []),
                                        ("bramblewood", "carol", "admin", [])]:
         keys[name] = users.new_key(users.add(tenant, name, role, groups).id)
-    services = build_services(on, llm=RuleLLM(), vector_store=tenants, users=users,
-                              memory=ConversationMemory(InMemorySessionStore()))
+    services = build_services(on, llm=RuleLLM(), vector_store=tenants, users=users)
     with TestClient(create_app(services), raise_server_exceptions=False) as client:
         yield client, keys, services
 
@@ -274,8 +218,7 @@ def sources(client, headers, message="leave and salary bands", **body) -> set[st
 def test_nothing_without_signing_in(api):
     client, _, _ = api
     assert client.get("/health").json()["auth"] == "on"  # open: tells clients to sign in
-    for method, path in [("GET", "/documents"), ("GET", "/sessions"), ("GET", "/info"),
-                         ("POST", "/chat"), ("GET", "/me")]:
+    for method, path in [("GET", "/documents"), ("POST", "/chat"), ("GET", "/me")]:
         response = client.request(method, path, json={"message": "hi"})
         assert response.status_code == 401, path
         assert response.json()["error"]["code"] == "not_authenticated"
@@ -289,7 +232,7 @@ def test_a_key_buys_a_token_and_the_token_says_who(api):
     body = response.json()
     assert response.status_code == 200 and body["token_type"] == "bearer"
     assert body["user"] == {"id": "northwind:alice", "tenant": "northwind", "name": "alice",
-                            "role": "admin", "groups": ["everyone", "hr"], "database": True}
+                            "role": "admin", "groups": ["everyone", "hr"]}
     bearer = {"Authorization": f"Bearer {body['access_token']}"}
     assert client.get("/me", headers=bearer).json()["id"] == "northwind:alice"
 
@@ -325,23 +268,6 @@ def test_streaming_keeps_to_the_scope_too(api):
                            json={"message": "leave"})
     done = [line for line in response.text.splitlines() if "30 days" in line]
     assert response.status_code == 200 and done and "24 days" not in response.text
-
-
-def test_conversations_belong_to_their_user(api):
-    client, keys, _ = api
-    alice, bob = key(keys, "alice"), key(keys, "bob")
-    sid = client.post("/sessions", headers=alice, json={"title": "mine"}).json()["id"]
-    client.post("/chat", headers=alice, json={"message": "leave", "session_id": sid})
-
-    assert [s["id"] for s in client.get("/sessions", headers=alice).json()["sessions"]] == [sid]
-    assert client.get("/sessions", headers=bob).json()["sessions"] == []
-    for method, path, body in [("GET", f"/sessions/{sid}", None),
-                               ("DELETE", f"/sessions/{sid}", None),
-                               ("POST", "/chat", {"message": "and?", "session_id": sid})]:
-        response = client.request(method, path, headers=bob, json=body)
-        assert (response.status_code, response.json()["error"]["code"]) == (
-            404, "session_not_found"), path  # 404, not 403: the id stays a secret
-    assert len(client.get(f"/sessions/{sid}", headers=alice).json()["messages"]) == 2
 
 
 def test_documents_jobs_and_clearing_stay_in_the_tenant(api):

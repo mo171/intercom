@@ -20,7 +20,7 @@ from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.errors import ApiError
-from app.api.services import ChatService, DocumentService, Services, SessionService
+from app.api.services import ChatService, DocumentService, Services
 from app.auth import InvalidToken, User, read_token
 
 
@@ -30,10 +30,6 @@ def get_services(request: Request) -> Services:
 
 def get_chat_service(services: Annotated[Services, Depends(get_services)]) -> ChatService:
     return services.chat
-
-
-def get_session_service(services: Annotated[Services, Depends(get_services)]) -> SessionService:
-    return services.sessions
 
 
 def get_document_service(
@@ -99,5 +95,4 @@ def current_user(
 ServicesDep = Annotated[Services, Depends(get_services)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
 DocumentServiceDep = Annotated[DocumentService, Depends(get_document_service)]
-SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
 UserDep = Annotated[User | None, Depends(current_user)]  # Section 11

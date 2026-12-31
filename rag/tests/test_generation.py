@@ -12,9 +12,10 @@ from langchain_core.language_models import FakeListChatModel
 from langchain_core.retrievers import BaseRetriever
 from langchain_core.vectorstores import InMemoryVectorStore
 
+from app.generation import prompts
 from app.generation.citations import check_citations, quote_in
 from app.generation.generator import NO_ANSWER, Citation, RagAnswer, parse_answer
-from app.generation.prompts import PROMPT_DIR, get_prompt, load_prompt, versions
+from app.generation.prompts import PROMPT_DIR, load_prompt, versions
 from app.generation.streaming import partial_answer, stream_graph
 from app.graph.builder import build_graph, graph_from_store
 from app.graph.nodes import context_is_weak, make_generate_node
@@ -58,29 +59,18 @@ def test_every_prompt_file_loads_and_matches_its_name(path):
         "context", "summary", "describe_image", "synthetic_qa", "guard_input")
 
 
-def test_every_answer_prompt_takes_the_same_inputs():
-    for version in versions("rag_answer"):
-        prompt = get_prompt("rag_answer", version)
-        assert set(prompt.input_variables) == {"context", "question", "history"}
-        assert prompt.metadata == {"prompt": "rag_answer", "prompt_version": version}
-
-
-def test_latest_is_the_highest_version():
-    assert versions("rag_answer")[:2] == ["v1", "v2"]
-    assert load_prompt("rag_answer").version == versions("rag_answer")[-1]
+def test_latest_is_the_highest_version(tmp_path, monkeypatch):
+    for version in ("v2", "v10", "v9"):  # by number: v10 comes after v9
+        (tmp_path / f"demo.{version}.yaml").write_text(
+            f"name: demo\nversion: {version}\nsystem: s\nhuman: h\n", encoding="utf-8")
+    monkeypatch.setattr(prompts, "PROMPT_DIR", tmp_path)
+    assert versions("demo") == ["v2", "v9", "v10"]
+    assert load_prompt("demo").version == "v10"
 
 
 def test_unknown_version_lists_the_available_ones():
-    with pytest.raises(ValueError, match="Available: latest, v1, v2"):
+    with pytest.raises(ValueError, match="Available: latest, v4"):
         load_prompt("rag_answer", "v99")
-
-
-def test_v2_has_the_four_parts_of_a_rag_prompt():
-    prompt = load_prompt("rag_answer", "v2")
-    assert all(part in prompt.system for part in ("# Role", "# Rules", "# Output format"))
-    assert "<context>" in prompt.human
-    # The question comes AFTER the context: the last thing the model reads.
-    assert prompt.human.index("{context}") < prompt.human.index("{question}")
 
 
 # ---------------------------------------------------------------
@@ -180,8 +170,7 @@ def test_model_can_say_it_cannot_answer(retriever):
 # ---------------------------------------------------------------
 def test_graph_returns_a_checked_structured_answer(retriever):
     reply = as_json(True, "You get 24 days of paid leave [1].", (1, "24 days of paid leave"))
-    graph = build_graph(FakeListChatModel(responses=["documents", reply]), retriever,
-                        prompt_version="v1")
+    graph = build_graph(FakeListChatModel(responses=["documents", reply]), retriever)
     result = graph.invoke({"question": "paid leave days"})
     assert result["answer"] == "You get 24 days of paid leave [1]."
     assert result["citations"][0]["verified"] is True

@@ -40,9 +40,7 @@ CANDIDATES = 20  # free mode: how many BM25 results count as "candidates"
 # The settings that change the results: saved in every report, so you know what ran.
 SNAPSHOT = ["llm_model", "embedding_model", "chunk_strategy", "chunk_size", "chunk_overlap",
             "pdf_parser", "image_descriptions", "contextual_chunks", "retrieval_mode",
-            "top_k", "query_transform", "reranker", "parent_context", "rag_prompt_version",
-            "orchestration", "grade_documents", "judge_model",
-            "model_routing", "strong_model", "context_token_budget", "max_answer_tokens"]  # 15
+            "top_k", "reranker", "grade_documents", "judge_model", "max_answer_tokens"]
 RETRIEVAL = ("id", "kind", "hit", "recall", "rr", "candidate_recall")
 
 
@@ -50,7 +48,10 @@ RETRIEVAL = ("id", "kind", "hit", "recall", "rr", "candidate_recall")
 # Running the questions
 # ---------------------------------------------------------------
 def applies(example: Example, settings: Settings, mode: str) -> bool:
-    """Free mode can only search the documents; image questions need image descriptions."""
+    """Free mode can only search the documents; image questions need image descriptions.
+    The database questions wait for version 2, when SQL is connected."""
+    if example.route == "database":
+        return False
     if example.needs == "image_descriptions" and (
             mode == "free" or settings.image_descriptions == "off"):
         return False
@@ -99,7 +100,6 @@ def ask(graph, question: str, prices=None) -> tuple[dict, list]:
                        "verified": c.get("verified")} for c in state.get("citations", [])],
         "candidates": [d.page_content for d in (candidates or documents)],
         "contexts": [d.page_content for d in documents],
-        "sql": state.get("sql"),
         "seconds": round(time.perf_counter() - start, 2),
     }
     usage = tracker.summary(prices)  # Section 15
@@ -118,21 +118,17 @@ def run_full(examples: list[Example], settings: Settings, judge: bool, show: boo
     from app.ingestion.pipeline import ingest
     from app.providers.embeddings import get_embeddings
     from app.providers.llm import get_llm
-    from app.tools.database import SqlDatabase
     from app.usage import price_table
     from evals.judge import judge_answer
 
     # The eval measures answer quality, not access control (tests/test_tenancy.py does
     # that): with AUTH=on the search would refuse to run without a user's scope.
-    # Section 15: and with no answer cache. A cached answer would measure the cache.
-    settings = settings.model_copy(update={"auth": "off", "cache": "off"})
+    settings = settings.model_copy(update={"auth": "off"})
     llm = get_llm(settings)
     judge_llm = get_llm(settings, settings.judge_model or None) if judge else None
     store = InMemoryVectorStore(get_embeddings(settings))
     print(f"Ingesting {shown(SAMPLE)} ...", flush=True)
     chunks = ingest(SAMPLE, store, settings, llm)
-    if (database := SqlDatabase.from_settings(settings)) is not None:
-        database.ensure()
     graph = graph_from_store(store, llm, settings)
     prices = price_table(settings.model_prices)
     print(f"{chunks} chunks. Asking {len(examples)} questions"
@@ -148,8 +144,8 @@ def run_full(examples: list[Example], settings: Settings, judge: bool, show: boo
         if judge_llm is not None:
             row |= judge_answer(judge_llm, example, result, documents)
         row |= {"question": example.question, "route": result.get("route"),
-                "answer": result.get("answer", ""), "sql": result.get("sql"),
-                "contexts": result.get("contexts", []),  # for evals/ragas_eval.py
+                "answer": result.get("answer", ""),
+                "contexts": result.get("contexts", []),
                 "seconds": result.get("seconds"), "cost_usd": result.get("cost_usd"),
                 "tokens": result.get("tokens"), "steps": result.get("steps"),
                 "model": result.get("model")}  # Section 15

@@ -1,4 +1,6 @@
 """
+Parked for version 2: nothing in the app uses this yet.
+
 The company database: SQL that an LLM writes, run safely.
 
 Text-to-SQL means running code that a model wrote, built from what a user typed. So the
@@ -27,7 +29,7 @@ from pathlib import Path
 
 from langchain_core.documents import Document
 
-from app.config import ROOT, Settings
+from app.config import ROOT
 
 DATA = ROOT / "data" / "database"
 SEED = DATA / "northwind.sql"
@@ -116,14 +118,6 @@ class SqlDatabase:
 
     def __init__(self, path: Path | str, max_rows: int = 50):
         self.path, self.max_rows = Path(path), max_rows
-
-    @classmethod
-    def from_settings(cls, settings: Settings) -> "SqlDatabase | None":
-        """SQL_DATABASE empty → None: the graph has no database route."""
-        if not settings.sql_database:
-            return None
-        path = Path(settings.sql_database)
-        return cls(path if path.is_absolute() else ROOT / path, settings.sql_max_rows)
 
     def ensure(self, rebuild: bool = False) -> None:
         """Build the file from data/database/ (northwind.sql, then every CSV) if it isn't

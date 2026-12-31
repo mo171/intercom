@@ -22,7 +22,7 @@ def chunk_id(chunk: Document) -> str:
 
     Ingesting the same file twice gives the same ids, so chunks are
     overwritten instead of duplicated (the pipeline is "idempotent").
-    Written as a UUID, the id format every vector database accepts (Qdrant requires it).
+    Written as a UUID, the id format every database accepts.
 
     Section 11: the tenant is part of the id. Two companies can both upload "handbook.pdf":
     without it, the second upload would OVERWRITE the first one's chunks.

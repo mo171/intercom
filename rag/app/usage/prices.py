@@ -1,5 +1,5 @@
 """
-Section 15: what a model call costs. Prices are per MILLION tokens, in USD.
+What a model call costs. Prices are per MILLION tokens, in USD.
 
     cost = input_tokens × input + cached_tokens × cached + output_tokens × output   (÷ 1M)
 
@@ -28,8 +28,8 @@ class Price:
                 + output_tokens * self.output) / 1_000_000
 
 
-# Paid prices, checked December 31, 2026. On the free tier the bill is $0: the ledger then
-# shows what the same traffic would cost. A versioned name matches its prefix.
+# Paid prices, checked December 31, 2026. On the free tier the bill is $0: this shows what the
+# same traffic would cost. A versioned name matches its prefix.
 PRICES: dict[str, Price] = {
     "gemini-3.1-flash-lite": Price(0.25, 0.025, 1.50),
     "gemini-3.5-flash-lite": Price(0.30, 0.03, 2.50),

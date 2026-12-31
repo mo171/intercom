@@ -48,7 +48,7 @@ class Call:
 
 @dataclass
 class Usage:
-    """One request's numbers: what the API returns, the ledger keeps, the CLI prints."""
+    """One request's numbers: what the API returns and the log line shows."""
 
     latency_ms: float = 0.0
     input_tokens: int = 0

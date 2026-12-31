@@ -5,6 +5,7 @@ in-memory vector store. That is dependency injection paying off.
 """
 
 import json
+import logging
 
 import httpx
 import pytest
@@ -18,11 +19,10 @@ from pydantic import SecretStr
 from app.api.errors import to_api_error
 from app.api.main import app as module_app
 from app.api.main import create_app
-from app.api.schemas import ChatOptions, ChatRequest
+from app.api.schemas import ChatRequest
 from app.api.services import ChatService, DocumentService, Services, build_services
-from app.generation.prompts import versions
 from app.graph.builder import build_graph
-from app.retrieval import reranker
+from app.observability import logs
 from tests.fakes import FixedRetriever, passages, provider_error
 from tests.fakes import answer_json as as_json
 
@@ -40,12 +40,12 @@ def api_settings(settings, tmp_path):
                                        "reranker": "none", "max_upload_mb": 1})
 
 
-def make_client(settings, replies, *, graph=None, store=None, memory=None) -> TestClient:
+def make_client(settings, replies, *, graph=None, store=None) -> TestClient:
     """An app whose LLM answers with `replies`, in order."""
     llm = FakeListChatModel(responses=replies)
     store = store or InMemoryVectorStore(DeterministicFakeEmbedding(size=32))
     graph = graph or build_graph(llm, leave_retriever())
-    services = Services(settings, ChatService(graph, memory=memory),
+    services = Services(settings, ChatService(graph),
                         DocumentService(store, settings, llm))
     # raise_server_exceptions=False: see the 500 response a client would get, not the crash
     return TestClient(create_app(services), raise_server_exceptions=False)
@@ -73,14 +73,13 @@ def test_health_is_always_ok(api_settings):
 def test_ready_checks_the_vector_store(api_settings):
     with make_client(api_settings, ["x"]) as client:
         assert client.get("/health/ready").json() == {
-            "status": "ready", "checks": {"vector_store": "ok", "session_store": "ok"}}
+            "status": "ready", "checks": {"vector_store": "ok"}}
     # Not a vector store we know: counting it fails, as a database that is down would
     with make_client(api_settings, ["x"], store=object()) as client:
         response = client.get("/health/ready")
     assert response.status_code == 503
     assert response.json() == {"status": "not ready",
-                               "checks": {"vector_store": "error: TypeError",
-                                          "session_store": "ok"}}
+                               "checks": {"vector_store": "error: TypeError"}}
 
 
 def test_no_gemini_key_stops_the_server_at_startup(api_settings):
@@ -104,23 +103,20 @@ def test_chat_returns_the_answer_with_checked_citations_and_sources(api_settings
                                   "quote": "24 days of paid leave", "verified": True}]
     assert body["sources"] == [{"number": 1, "source": "handbook.md", "section": "Leave",
                                 "label": "handbook.md — Leave", "page": None,
-                                "text": LEAVE, "relevance": None, "origin": "documents",
-                                "url": None, "content_type": "text", "image": None,
-                                "suspicious": None}]
+                                "text": LEAVE, "relevance": None, "content_type": "text",
+                                "image": None, "suspicious": None}]
 
 
 def test_small_talk_has_no_sources(api_settings):
     with make_client(api_settings, ["chat", "Hello! How can I help?"]) as client:
-        body = client.post("/chat", json={"message": "hi"}).json()
-    usage = body.pop("usage")  # Section 15: measured (tests/test_performance.py checks it)
+        response = client.post("/chat", json={"message": "hi"})
+    body = response.json()
+    usage = body.pop("usage")
     assert usage["model_calls"] == 2 and usage["latency_ms"] > 0
-    # Section 16: the request's id, the same as the header (tests/test_observability.py)
-    assert len(body.pop("request_id")) == 12
+    assert body.pop("request_id") == response.headers["X-Request-ID"]
     assert body == {"answer": "Hello! How can I help?", "route": "chat", "answerable": True,
-                    "citations": [], "sources": [], "queries": [], "session_id": None,
-                    "actions": ["route → chat"], "sql": None,  # Section 9: what happened
-                    "warnings": [], "blocked": None,  # Section 14: nothing for the guards
-                    "cached": None, "model": None}  # Section 15: no cache, no routing
+                    "citations": [], "sources": [], "queries": [], "actions": ["route → chat"],
+                    "warnings": [], "blocked": None, "model": None}
 
 
 def test_history_and_filters_reach_the_graph():
@@ -315,15 +311,6 @@ def test_api_key_protects_everything_but_health(api_settings):
         assert client.get("/documents").status_code == 401
 
 
-def test_the_module_app_has_every_endpoint():
-    # importing app.api.main builds the app but not the services: no API key needed
-    assert set(module_app.openapi()["paths"]) == {
-        "/health", "/health/ready", "/chat", "/chat/stream", "/documents", "/jobs/{job_id}",
-        "/info", "/sessions", "/sessions/{session_id}", "/images/{name}",
-        "/auth/token", "/me", "/usage", "/feedback",
-        "/documents/reindex", "/documents/{source}"}  # /metrics: not in the docs
-
-
 def test_docs_example_body_has_no_filters(api_settings):
     """
     "Try it out" on /docs sends the schema's example body. It must be just a message:
@@ -338,34 +325,6 @@ def test_docs_example_body_has_no_filters(api_settings):
 # ---------------------------------------------------------------
 # Section 7: what the UI needs from the API
 # ---------------------------------------------------------------
-def test_info_gives_the_ui_its_menus_and_no_secrets(api_settings):
-    with make_client(api_settings, ["x"]) as client:
-        response = client.get("/info")
-    assert response.status_code == 200
-    info = response.json()
-    assert info["choices"]["reranker"][:2] == ["none", "llm"]
-    assert info["choices"]["rag_prompt_version"] == ["latest", *versions("rag_answer")]
-    assert [p["version"] for p in info["prompts"]] == versions("rag_answer")
-    assert info["defaults"]["reranker"] is None  # make_client: no defaults given
-    assert {"route", "chat", "generate"} <= set(info["graph"]["nodes"])
-    routed = {e["target"] for e in info["graph"]["edges"] if e["conditional"]}
-    assert routed == {"chat", "transform"}  # the router picks one of these
-    assert info["api_key_required"] is False and ".md" in info["supported_types"]
-    assert "sk-test" not in response.text  # the model key never leaves the server
-
-
-@pytest.mark.parametrize(("installed", "rerankers"), [
-    (False, ["none", "llm"]),  # the menu doesn't offer what would fail
-    (True, ["none", "llm", "cross-encoder"]),
-])
-def test_info_offers_the_cross_encoder_only_when_installed(api_settings, monkeypatch,
-                                                           installed, rerankers):
-    monkeypatch.setattr(reranker.importlib.util, "find_spec",
-                        lambda name: object() if installed else None)
-    with make_client(api_settings, ["x"]) as client:
-        assert client.get("/info").json()["choices"]["reranker"] == rerankers
-
-
 def test_sources_carry_their_text_relevance_and_the_queries():
     doc = Document(LEAVE, metadata={"source": "handbook.md", "rerank_score": 8})
     response = ChatService.to_response({"answer": "24 days [1].", "documents": [doc],
@@ -383,178 +342,37 @@ def test_delete_documents_empties_the_knowledge_base(api_settings):
         assert client.get("/documents").json() == {"documents": [], "total_chunks": 0}
 
 
-def options_client(settings, built: list, *, fails: bool = False) -> TestClient:
-    """An app whose ChatService records every graph it builds for a request's options."""
-    def make_graph(overrides):
-        if fails:
-            raise RuntimeError("The cross-encoder needs: uv sync --extra rerank")
-        built.append(overrides)
-        return build_graph(FakeListChatModel(responses=["chat", "Built for you."]),
-                           leave_retriever())
-
-    llm = FakeListChatModel(responses=["chat", "Default graph."])
-    defaults = ChatOptions(reranker="none", query_transform="rewrite")
-    chat = ChatService(build_graph(llm, leave_retriever()), make_graph, defaults)
-    store = InMemoryVectorStore(DeterministicFakeEmbedding(size=32))
-    services = Services(settings, chat, DocumentService(store, settings, llm))
-    return TestClient(create_app(services), raise_server_exceptions=False)
-
-
-def test_options_pick_a_graph_built_once_and_reused(api_settings):
-    built = []
-    with options_client(api_settings, built) as client:
-        same = client.post("/chat", json={"message": "hi", "options": {"reranker": "none"}})
-        assert same.json()["answer"] == "Default graph."  # same as the server: no new graph
-        assert built == []
-        for _ in range(2):
-            other = client.post("/chat", json={"message": "hi",
-                                               "options": {"query_transform": "hyde"}})
-            assert other.json()["answer"] == "Built for you."
-    assert built == [{"query_transform": "hyde"}]  # built once, then reused
-
-
-@pytest.mark.parametrize(("options", "status", "code"), [
-    ({"reranker": "magic"}, 422, "invalid_request"),  # not one of the allowed values
-    ({"rag_prompt_version": "v99"}, 422, "unknown_prompt_version"),  # not on disk
-])
-def test_bad_options_are_refused(api_settings, options, status, code):
-    with options_client(api_settings, []) as client:
-        for path in ("/chat", "/chat/stream"):  # the stream too, with a real status
-            response = client.post(path, json={"message": "hi", "options": options})
-            assert response.status_code == status
-            assert response.json()["error"]["code"] == code
-
-
-def test_an_option_the_server_cannot_run_says_why(api_settings):
-    with options_client(api_settings, [], fails=True) as client:
-        response = client.post("/chat", json={"message": "hi",
-                                              "options": {"reranker": "cross-encoder"}})
-    assert response.status_code == 400
-    assert response.json()["error"] == {
-        "code": "option_unavailable", "request_id": response.headers["X-Request-ID"],
-        "message": "The cross-encoder needs: uv sync --extra rerank"}
-
-
 # ---------------------------------------------------------------
 # Section 8: conversations kept on the server
 # ---------------------------------------------------------------
-class SpyGraph:
-    """Records the state each turn starts with; answers "Answer n"."""
-
-    def __init__(self):
-        self.states = []
-        self.get_graph = build_graph(FakeListChatModel(responses=["x"]),
-                                     leave_retriever()).get_graph
-
-    def invoke(self, state, config=None):  # config: Section 15's usage tracker
-        self.states.append(state)
-        return {"answer": f"Answer {len(self.states)}", "route": "chat", "documents": []}
-
-    def stream(self, state, config=None, **kwargs):  # what stream_graph calls: (mode, data)
-        yield "updates", {"chat": self.invoke(state)}
 
 
-def test_a_session_remembers_the_conversation(api_settings):
-    graph = SpyGraph()
-    with make_client(api_settings, [], graph=graph) as client:
-        created = client.post("/sessions")
-        assert created.status_code == 201
-        sid = created.json()["id"]
-        first = client.post("/chat", json={"message": "How much PTO?", "session_id": sid})
-        client.post("/chat", json={"message": "And sick leave?", "session_id": sid})
-        detail = client.get(f"/sessions/{sid}").json()
-
-    assert first.json()["session_id"] == sid
-    assert graph.states[0]["history"] == []  # a new conversation
-    # The second turn got the first one from the server: the client sent only the message
-    assert [(m.type, m.content) for m in graph.states[1]["history"]] == [
-        ("human", "How much PTO?"), ("ai", "Answer 1")]
-    assert detail["title"] == "How much PTO?"
-    assert [m["content"] for m in detail["messages"]] == [
-        "How much PTO?", "Answer 1", "And sick leave?", "Answer 2"]
-    assert detail["memory"]["summary"] == ""
-    assert len(detail["memory"]["window"]) == 4 and detail["memory"]["window_tokens"] > 0
+# ---------------------------------------------------------------
+# What the server offers, and what it logs
+# ---------------------------------------------------------------
+def test_these_are_all_the_endpoints():
+    paths = {path for path in module_app.openapi()["paths"]}
+    assert paths == {"/health", "/health/ready", "/auth/token", "/me", "/chat", "/chat/stream",
+                     "/documents", "/documents/{source}", "/jobs/{job_id}", "/images/{name}"}
 
 
-def test_a_streamed_turn_is_saved_too(api_settings):
-    graph = SpyGraph()
-    with make_client(api_settings, [], graph=graph) as client:
-        sid = client.post("/sessions", json={"title": "Leave"}).json()["id"]
-        events = read_sse(client.post("/chat/stream",
-                                      json={"message": "PTO?", "session_id": sid}).text)
-        detail = client.get(f"/sessions/{sid}").json()
-    assert events[-1][0] == "done" and events[-1][1]["session_id"] == sid
-    assert detail["title"] == "Leave"
-    assert [m["role"] for m in detail["messages"]] == ["user", "assistant"]
+@pytest.mark.parametrize(("log_content", "expected"), [
+    (False, {"chars": 14}), (True, {"chars": 14, "text": "my secret plan"})])
+def test_an_answer_is_one_log_line_without_the_question(log_content, expected, caplog):
+    graph = build_graph(FakeListChatModel(responses=["chat", "Hello!"]), leave_retriever())
+    with caplog.at_level("INFO", logger="movinmind.answers"):
+        ChatService(graph, log_content=log_content).answer(ChatRequest(message="my secret plan"))
+    (line,) = caplog.records
+    assert (line.message, line.route, line.question) == ("answer", "chat", expected)
 
 
-def test_a_failed_turn_is_not_remembered(api_settings):
-    from app.memory import ConversationMemory
-    from app.memory.store import InMemorySessionStore
-
-    memory = ConversationMemory(InMemorySessionStore())
-
-    class Failing(SpyGraph):
-        def stream(self, state, **kwargs):
-            raise ValueError("boom")
-
-    with make_client(api_settings, [], graph=Failing(), memory=memory) as client:
-        sid = client.post("/sessions").json()["id"]
-        events = read_sse(client.post("/chat/stream",
-                                      json={"message": "PTO?", "session_id": sid}).text)
-    assert events[-1][0] == "error"
-    assert memory.load(sid).messages == []
-
-
-def test_long_conversations_are_summarized_after_the_answer(api_settings):
-    from app.memory import ConversationMemory
-    from app.memory.store import InMemorySessionStore
-
-    summarizer = FakeListChatModel(responses=["They asked about leave."])
-    memory = ConversationMemory(InMemorySessionStore(), summarizer,
-                                summarize_after=4, keep_recent=2)
-    graph = SpyGraph()
-    with make_client(api_settings, [], graph=graph, memory=memory) as client:
-        sid = client.post("/sessions").json()["id"]
-        for i in range(4):
-            client.post("/chat", json={"message": f"Question {i}", "session_id": sid})
-        detail = client.get(f"/sessions/{sid}").json()
-
-    # After turn 3 (6 messages > 4) the oldest 4 were folded into the summary, in the
-    # background. Turn 4 then got: summary + the 2 messages kept word for word.
-    history = graph.states[3]["history"]
-    assert history[0].type == "system" and "They asked about leave." in history[0].content
-    assert [m.content for m in history[1:]] == ["Question 2", "Answer 3"]
-    assert detail["memory"]["summary"] == "They asked about leave."
-    assert detail["memory"]["summarized"] == 4
-    assert len(detail["messages"]) == 8  # the transcript itself is complete
-
-
-@pytest.mark.parametrize(("body", "status", "code"), [
-    ({"message": "hi", "session_id": "nope"}, 404, "session_not_found"),
-    ({"message": "hi", "session_id": "SID",
-      "history": [{"role": "user", "content": "x"}]}, 422, "history_and_session"),
-])
-def test_bad_session_requests_fail_before_answering(api_settings, body, status, code):
-    graph = SpyGraph()
-    with make_client(api_settings, [], graph=graph) as client:
-        if body["session_id"] == "SID":
-            body["session_id"] = client.post("/sessions").json()["id"]
-        for path in ("/chat", "/chat/stream"):  # the stream too: a real status, not an event
-            response = client.post(path, json=body)
-            assert (response.status_code, response.json()["error"]["code"]) == (status, code)
-    assert graph.states == []
-
-
-def test_sessions_are_listed_newest_first_and_can_be_deleted(api_settings):
-    with make_client(api_settings, [], graph=SpyGraph()) as client:
-        old = client.post("/sessions", json={"title": "old"}).json()["id"]
-        new = client.post("/sessions", json={"title": "new"}).json()["id"]
-        listed = client.get("/sessions").json()["sessions"]
-        assert [s["title"] for s in listed] == ["new", "old"]
-        assert client.get("/sessions?limit=0").status_code == 422
-
-        assert client.delete(f"/sessions/{old}").status_code == 204
-        assert client.get(f"/sessions/{old}").status_code == 404
-        assert client.delete(f"/sessions/{old}").json()["error"]["code"] == "session_not_found"
-        assert [s["id"] for s in client.get("/sessions").json()["sessions"]] == [new]
+def test_json_logs_carry_the_request_id_and_extras():
+    token = logs.request_id.set("req-1")
+    try:
+        record = logging.LogRecord("movinmind", logging.INFO, "", 0, "answer", (), None)
+        record.ms = 812
+        line = json.loads(logs.JsonFormatter().format(record))
+    finally:
+        logs.request_id.reset(token)
+    assert (line["severity"], line["message"], line["request_id"], line["ms"]) == (
+        "INFO", "answer", "req-1", 812)

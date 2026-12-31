@@ -4,7 +4,6 @@ Everything runs offline: fake embeddings, and a fake LLM that replies from a scr
 """
 
 import json
-import sys
 
 import pytest
 from langchain_core.documents import Document
@@ -15,21 +14,17 @@ from langchain_core.vectorstores import InMemoryVectorStore
 
 from app.config import ROOT, Settings
 from app.graph.builder import build_graph, graph_from_store
-from app.ingestion.chunker import split_documents
 from app.ingestion.contextual import add_headers, add_llm_context
 from app.ingestion.loaders import load_path
 from app.ingestion.pipeline import ingest
-from app.retrieval.corpus import Corpus
 from app.retrieval.hybrid import BM25, HybridRetriever, reciprocal_rank_fusion, tokenize
-from app.retrieval.parents import ParentExpander
-from app.retrieval.query_transform import lines, transform_query
+from app.retrieval.query_transform import standalone_question
 from app.retrieval.reranker import (
-    CrossEncoderReranker,
     LLMReranker,
     get_reranker,
-    load_cross_encoder,
     parse_scores,
 )
+from tests.fakes import ScriptedLLM
 
 SAMPLE = ROOT / "data" / "sample"
 EMBEDDINGS = DeterministicFakeEmbedding(size=32)
@@ -122,86 +117,6 @@ def test_parse_scores_accepts_common_formats():
     assert parse_scores("[2] = 7\n1: 3.5\n9: 10", count=3) == [3.5, 7.0, -1.0]
 
 
-def test_cross_encoder_reranker_uses_the_model_scores():
-    class FakeModel:
-        def predict(self, pairs):
-            return [len(text) for _, text in pairs]  # longer text = "more relevant"
-
-    best = CrossEncoderReranker(FakeModel()).rerank("q", [doc("aa"), doc("aaaa")], top_n=1)
-    assert best[0].page_content == "aaaa"
-
-
-def test_reranker_factory(settings, monkeypatch):
-    llm = FakeListChatModel(responses=["x"])
-    assert get_reranker(settings.model_copy(update={"reranker": "none"}), llm) is None
-    assert isinstance(get_reranker(settings.model_copy(update={"reranker": "llm"}), llm),
-                      LLMReranker)
-    # Without the optional extra, the error says how to install it.
-    monkeypatch.setitem(sys.modules, "sentence_transformers", None)
-    load_cross_encoder.cache_clear()
-    with pytest.raises(RuntimeError, match="uv sync --extra rerank"):
-        get_reranker(settings.model_copy(update={"reranker": "cross-encoder"}), llm)
-
-
-# ---------------------------------------------------------------
-# Query transformations
-# ---------------------------------------------------------------
-class CountingLLM(FakeListChatModel):
-    """A fake LLM that also counts how often it is called."""
-
-    calls: int = 0
-
-    def _call(self, *args, **kwargs):
-        self.calls += 1
-        return super()._call(*args, **kwargs)
-
-
-def test_lines_strips_list_markers():
-    assert lines("1. first\n- second\n\n  3) third ") == ["first", "second", "third"]
-
-
-def test_none_and_first_question_rewrite_cost_no_llm_call():
-    llm = CountingLLM(responses=["unused"])
-    assert transform_query(llm, "How much leave?", None, "none") == ("How much leave?",
-                                                                     ["How much leave?"])
-    assert transform_query(llm, "How much leave?", [], "rewrite")[1] == ["How much leave?"]
-    assert llm.calls == 0
-
-
-def test_rewrite_makes_follow_ups_standalone():
-    llm = FakeListChatModel(responses=["Can I carry unused paid leave days forward?"])
-    history = [HumanMessage("How many leave days do I get?"), AIMessage("24 days [1].")]
-    standalone, queries = transform_query(llm, "Can I carry them forward?", history, "rewrite")
-    assert standalone == queries[0] == "Can I carry unused paid leave days forward?"
-
-
-def test_multi_query_keeps_the_original_and_removes_duplicates():
-    llm = FakeListChatModel(responses=["How many vacation days?\nhow much pto do i get?\n"
-                                       "Annual paid leave allowance?\nTime off per year?"])
-    _, queries = transform_query(llm, "How much PTO do I get?", None, "multi-query")
-    assert queries[0] == "How much PTO do I get?"
-    assert len(queries) == 4  # capped, and the duplicate of the question was dropped
-
-
-def test_hyde_searches_with_a_made_up_answer_too():
-    llm = FakeListChatModel(responses=["Employees receive 25 days of annual leave."])
-    _, queries = transform_query(llm, "How much leave?", None, "hyde")
-    assert queries == ["How much leave?", "Employees receive 25 days of annual leave."]
-
-
-def test_decompose_splits_a_multi_part_question():
-    llm = FakeListChatModel(responses=["What is the laptop replacement policy?\n"
-                                       "Who do I contact if my laptop is stolen?"])
-    _, queries = transform_query(llm, "Laptop policy and who to call if stolen?", None,
-                                 "decompose")
-    assert len(queries) == 2
-
-
-def test_unknown_transform_is_rejected():
-    with pytest.raises(ValueError, match="Unknown query transform"):
-        transform_query(FakeListChatModel(responses=["x"]), "q", None, "magic")
-
-
 # ---------------------------------------------------------------
 # The full graph
 # ---------------------------------------------------------------
@@ -213,19 +128,16 @@ def test_graph_has_the_new_steps():
 
 def test_full_pipeline_transform_retrieve_rerank_generate(sample_store, settings):
     llm = FakeListChatModel(responses=[
-        "documents",                                     # route
-        "How many paid leave days?\nAnnual vacation?",   # transform: multi-query
-        "1: 3\n2: 9\n3: 1",                              # rerank
-        "You get 24 days of paid leave [1].",            # generate
+        "documents",                           # route
+        "How many days of paid leave?",        # transform: the follow-up, made standalone
+        "1: 3\n2: 9\n3: 1",                    # rerank
+        "You get 24 days of paid leave [1].",  # generate
     ])
     settings = settings.model_copy(update={
-        "query_transform": "multi-query", "reranker": "llm", "top_k": 2, "fetch_k": 5,
-    })
+        "reranker": "llm", "top_k": 2, "fetch_k": 5})
     result = graph_from_store(sample_store, llm, settings).invoke(
-        {"question": "How much PTO do I get?", "history": []}
-    )
-    assert result["queries"] == ["How much PTO do I get?", "How many paid leave days?",
-                                 "Annual vacation?"]
+        {"question": "And how much of it is paid?", "history": [HumanMessage("Is there leave?")]})
+    assert result["queries"] == ["How many days of paid leave?"]
     assert len(result["documents"]) == 2
     assert result["documents"][0].metadata["rerank_score"] == 9
     assert result["answer"] == "You get 24 days of paid leave [1]."
@@ -234,33 +146,6 @@ def test_full_pipeline_transform_retrieve_rerank_generate(sample_store, settings
 # ---------------------------------------------------------------
 # Parent documents and contextual chunks
 # ---------------------------------------------------------------
-def small_handbook_chunks() -> list[Document]:
-    docs = load_path(SAMPLE / "northwind_employee_handbook.md")
-    return split_documents(docs, chunk_size=120, chunk_overlap=30, strategy="markdown")
-
-
-def test_parent_expansion_returns_the_whole_section_once():
-    chunks = small_handbook_chunks()
-    store = InMemoryVectorStore(EMBEDDINGS)
-    store.add_documents(chunks)
-    section = [c for c in chunks if c.metadata.get("section", "").endswith("Paid Leave")]
-    assert len(section) > 1  # small chunks: the section was cut into several
-
-    parents = ParentExpander(Corpus(store)).expand([section[0], section[-1]])
-    assert len(parents) == 1  # two hits from one section → one parent
-    text = parents[0].page_content
-    assert section[0].page_content in text and section[-1].page_content in text
-    assert text.count("24 days of paid leave") == 1  # the overlap was not repeated
-    assert parents[0].metadata["parent"] is True
-
-
-def test_chunks_without_a_section_stay_as_they_are():
-    row = doc("Berlin office", source="offices.csv", row=3)
-    store = InMemoryVectorStore(EMBEDDINGS)
-    store.add_documents([row])
-    assert ParentExpander(Corpus(store)).expand([row]) == [row]
-
-
 def test_header_context_names_the_document_and_section():
     chunk = doc("Up to 5 unused days can be carried over.", title="Employee Handbook",
                 section="Leave Policy > Paid Leave")
@@ -278,22 +163,6 @@ def test_llm_context_is_written_per_chunk():
         "About paid leave carry-over.", "About sick leave."]
 
 
-def test_ingest_with_header_context_and_parents_strip_it_again(settings):
-    settings = settings.model_copy(update={"contextual_chunks": "headers", "chunk_size": 120,
-                                           "chunk_overlap": 30})
-    store = InMemoryVectorStore(EMBEDDINGS)
-    ingest(SAMPLE / "northwind_employee_handbook.md", store, settings)
-    stored = [r["text"] for r in store.store.values()]
-    # Markdown files have no title, so the header starts with the file name.
-    assert all(text.startswith("northwind_employee_handbook.md › ") for text in stored)
-
-    hit = next(Document(page_content=r["text"], metadata=r["metadata"])
-               for r in store.store.values()
-               if r["metadata"].get("section", "").endswith("Paid Leave"))
-    [parent] = ParentExpander(Corpus(store)).expand([hit])
-    assert "northwind_employee_handbook.md › " not in parent.page_content
-
-
 # ---------------------------------------------------------------
 # The experiment
 # ---------------------------------------------------------------
@@ -302,3 +171,18 @@ def test_every_expected_answer_is_in_the_sample_documents():
     questions = json.loads((ROOT / "data" / "eval" / "retrieval_questions.json").read_text("utf-8"))
     missing = [q["expect"] for q in questions if " ".join(q["expect"].split()).lower() not in text]
     assert missing == []
+
+
+def test_a_follow_up_is_rewritten_and_a_first_question_costs_no_call():
+    history = [HumanMessage("Do you have an office in Berlin?"), AIMessage("Yes.")]
+    llm = ScriptedLLM(replies=["Is there parking at the Berlin office?"])
+    assert standalone_question(llm, "and parking?", history) == \
+        "Is there parking at the Berlin office?"
+    assert standalone_question(ScriptedLLM(replies=[]), "Is there parking?", []) == \
+        "Is there parking?"
+
+
+def test_the_reranker_follows_the_setting(settings):
+    llm = ScriptedLLM(replies=[])
+    assert get_reranker(settings.model_copy(update={"reranker": "none"}), llm) is None
+    assert isinstance(get_reranker(settings, llm), LLMReranker)

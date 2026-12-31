@@ -1,57 +1,38 @@
-"""Section 3: the same tests run against EVERY vector database. All offline.
-
-Chroma runs in a temporary folder, Qdrant in memory (its local mode, no server).
-"""
+"""The vector store: the same tests on the real one (Chroma, in a temporary folder) and on
+the in-memory one the other tests use."""
 
 import uuid
 
 import pytest
-from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.vectorstores import InMemoryVectorStore
-from langchain_qdrant import QdrantVectorStore
-from pydantic import ValidationError
-from qdrant_client import models
 
 from app.config import ROOT, Settings
 from app.graph.builder import build_graph
 from app.ingestion.pipeline import chunk_id, ingest
 from app.providers.vectorstore import clear_vector_store, get_vector_store, stored_metadatas
-from app.retrieval.filters import chroma_filter, python_filter, qdrant_filter, to_native_filter
+from app.retrieval.filters import chroma_filter, python_filter, to_native_filter
 from app.retrieval.retriever import get_retriever, retrieve
 
 SAMPLE = ROOT / "data" / "sample"
 EMBEDDINGS = DeterministicFakeEmbedding(size=32)
 
 
-@pytest.fixture(params=["chroma", "qdrant"])
+@pytest.fixture(params=["chroma", "memory"])
 def store(request, tmp_path):
-    settings = Settings(
+    if request.param == "memory":  # what the other tests use: it must behave the same
+        return InMemoryVectorStore(EMBEDDINGS)
+    return get_vector_store(Settings(
         _env_file=None,
-        vector_store=request.param,
         collection_name=f"test_{uuid.uuid4().hex[:8]}",  # a fresh collection per test
         chroma_path=str(tmp_path / "chroma"),
-        qdrant_path=":memory:",
-    )
-    return get_vector_store(settings, EMBEDDINGS)
+    ), EMBEDDINGS)
 
 
 def sources(documents) -> set[str]:
     return {d.metadata["source"] for d in documents}
-
-
-# ---------------------------------------------------------------
-# The factory
-# ---------------------------------------------------------------
-def test_one_setting_switches_the_database(store):
-    assert isinstance(store, Chroma | QdrantVectorStore)
-
-
-def test_an_unknown_database_is_rejected_at_startup():
-    with pytest.raises(ValidationError):
-        Settings(_env_file=None, vector_store="mongodb")
 
 
 def test_chunk_ids_are_uuids_so_every_database_accepts_them():
@@ -128,14 +109,6 @@ def test_chroma_filter_language():
     }
 
 
-def test_qdrant_filter_language():
-    native = qdrant_filter({"source": "a.md", "file_type": ["pdf", "docx"]})
-    assert native == models.Filter(must=[
-        models.FieldCondition(key="metadata.source", match=models.MatchValue(value="a.md")),
-        models.FieldCondition(key="metadata.file_type", match=models.MatchAny(any=["pdf", "docx"])),
-    ])
-
-
 def test_python_filter_for_the_in_memory_store():
     matches = python_filter({"file_type": ["md", "csv"], "source": "a.md"})
     assert matches(Document("x", metadata={"file_type": "md", "source": "a.md"}))
@@ -144,8 +117,3 @@ def test_python_filter_for_the_in_memory_store():
 
 def test_empty_filter_means_no_filter():
     assert to_native_filter(InMemoryVectorStore(EMBEDDINGS), {}) is None
-
-
-# ---------------------------------------------------------------
-# ANN theory, made concrete (scripts/ann_demo.py)
-# ---------------------------------------------------------------

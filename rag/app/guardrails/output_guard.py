@@ -152,11 +152,9 @@ class OutputGuard:
         return cls(list(settings.redact), list(settings.allowed_link_domains),
                    settings.grounding_check)
 
-    def clean(self, text: str, documents: list[Document] | None = None) -> tuple[str, list[str]]:
+    def clean(self, text: str) -> tuple[str, list[str]]:
         """Redact + strip. Also used on the streamed preview, token by token."""
-        domains = set(self.allowed_domains) | {
-            host(d.metadata["source"]) for d in documents or []
-            if d.metadata.get("origin") == "web"}  # the pages a web answer came from
+        domains = set(self.allowed_domains)
         text, found = redact(text, self.redact)
         text, removed = strip_unsafe(text, domains)
         return text, found + removed
@@ -167,7 +165,7 @@ class OutputGuard:
     def check(self, state: dict) -> dict:
         """The guard's update to the graph state (see make_output_guard_node)."""
         documents = state.get("documents") or []
-        answer, changes = self.clean(state.get("answer", ""), documents)
+        answer, changes = self.clean(state.get("answer", ""))
         warnings = [f"taken out of the answer: {count_words(changes)}"] if changes else []
         update = {"answer": answer}
         # The quotes are shown under the answer: a card number redacted in the answer

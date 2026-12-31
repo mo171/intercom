@@ -17,11 +17,8 @@ chunked with, and the ids of its chunks. Then, for each file:
 
 Re-indexing: change CHUNK_SIZE (or the embedding model, or contextual chunks) and every
 stored chunk was made the old way. `settings_key()` is a hash of every setting that
-changes chunks or vectors; a record with another key is "stale". `cli reindex` (or POST
-/documents/reindex) re-ingests the stale files from where they were read.
-
-LangChain has the same idea built in: langchain_core.indexing.index() with a
-RecordManager. We write it out: it is 100 lines, and it shows what such a tool must do.
+changes chunks or vectors; a record with another key is "stale", and its file is indexed
+again the next time it is uploaded.
 """
 
 import hashlib

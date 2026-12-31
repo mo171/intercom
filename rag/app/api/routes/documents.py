@@ -4,16 +4,12 @@ GET  /jobs/{job_id}    poll the job: queued → running → done (or failed)
 GET  /documents        what's in the knowledge base
 DELETE /documents      empty the knowledge base (Section 7: the UI's "Clear" button)
 DELETE /documents/{source}   remove one file (Section 17)
-POST /documents/reindex      re-ingest files chunked with old settings (Section 17)
 GET  /images/{name}    a picture taken from a document (Section 10), shown next to its answer
 
 Ingesting can take minutes (many pages, CONTEXTUAL_CHUNKS=llm). A request that long
 hits client and proxy timeouts, so the upload answers at once with 202 Accepted and a
 job id, and the client polls. Chat streams (seconds, one answer); upload polls
 (minutes, a status). Pick the pattern from how long the work takes.
-
-Section 17: who does the work is INGEST_QUEUE: this process (inline) or workers that
-take the files from a Redis queue (app/workers/). The routes don't change.
 
 Section 11 (AUTH=on): everything here is the user's TENANT only. Uploading and clearing
 need the admin role; an upload says which group may read it (form field `group`).
@@ -57,20 +53,8 @@ def upload_documents(
         uploads.append((service.check(file.filename, len(content)), content))
     paths = [service.save(name, content, user) for name, content in uploads]
     job = service.create_job([name for name, _ in uploads], user)
-    # Section 17: to the queue. INGEST_QUEUE=inline: runs here, after the response is sent
-    service.enqueue(job, paths, group, user, background=background)
+    service.enqueue(job, paths, group, user, background)
     return job
-
-
-@router.post("/documents/reindex", response_model=Job, status_code=202,
-             responses={204: {"description": "Nothing to re-index"},
-                        403: {"model": ErrorResponse}})
-def reindex_documents(service: DocumentServiceDep, user: UserDep, background: BackgroundTasks,
-                      everything: bool = False):
-    """Section 17: re-ingest the files chunked with other settings than today's (after a
-    CHUNK_SIZE or embedding model change). everything=true: all files. 204: none stale."""
-    job = service.reindex(user, everything, background=background)
-    return job if job is not None else Response(status_code=204)
 
 
 @router.get("/jobs/{job_id}", response_model=Job, responses={404: {"model": ErrorResponse}})

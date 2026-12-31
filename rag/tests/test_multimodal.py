@@ -11,10 +11,7 @@ No vision model is called: the describer is a plain function, or a scripted chat
 
 import base64
 import io
-import os
-import sqlite3
 
-import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -27,15 +24,12 @@ from app.api.main import create_app
 from app.api.services import ChatService, DocumentService, Services
 from app.config import ROOT, Settings
 from app.generation.generator import describe_image
-from app.generation.prompts import load_prompt
-from app.graph.builder import build_graph
 from app.ingestion import pipeline
 from app.ingestion.chunker import split_documents, split_table
 from app.ingestion.loaders import LoadOptions, load_file, load_path
 from app.ingestion.metadata import source_label
 from app.ingestion.pipeline import ingest, load_options
 from app.retrieval.retriever import retrieve
-from app.tools.database import SqlDatabase, column_type, load_csv_table
 from tests.fakes import ScriptedLLM
 
 REPORT = ROOT / "data" / "sample" / "northwind_annual_report_2026.pdf"
@@ -238,84 +232,6 @@ def test_search_can_be_limited_to_tables(settings):
 
 
 # ---------------------------------------------------------------
-# The database: more data from CSV files
-# ---------------------------------------------------------------
-@pytest.fixture
-def database(tmp_path) -> SqlDatabase:
-    return SqlDatabase(tmp_path / "northwind.db")
-
-
-def test_every_csv_in_data_database_becomes_a_table(database):
-    assert database.run("SELECT COUNT(*) FROM expense_claims").rows == [(300,)]
-    assert database.run("SELECT COUNT(*) FROM budgets").rows == [(36,)]
-    travel = database.run(
-        "SELECT d.name, ROUND(SUM(c.amount_usd), 2) FROM expense_claims c "
-        "JOIN employees e ON e.id = c.employee_id JOIN departments d ON d.id = e.department_id "
-        "WHERE c.category = 'travel' AND c.status = 'approved' GROUP BY d.name")
-    assert len(travel.rows) == 6  # the CSV joins the tables written in SQL
-
-
-def test_csv_columns_get_the_type_their_values_fit():
-    assert column_type(["1", "2", ""]) == "INTEGER"
-    assert column_type(["1", "2.50"]) == "REAL"
-    assert column_type(["2026-01-05", "7"]) == "TEXT"
-
-
-def test_a_csv_with_names_sql_cannot_take_is_refused(tmp_path):
-    bad = tmp_path / "sales.csv"
-    bad.write_text("region,total sales\nEU,5\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="'total sales' can't be a table or column name"):
-        load_csv_table(sqlite3.connect(":memory:"), bad)
-
-
-def test_the_schema_lists_row_counts_and_the_values_of_short_text_columns(database):
-    schema = database.schema()
-    assert "CREATE TABLE expense_claims (\n    -- loaded from data/database/expense_claims.csv" \
-        in schema
-    assert "-- 300 rows" in schema
-    assert ("-- values of category: 'client entertainment', 'equipment', 'lodging', 'meals', "
-            "'training', 'travel'") in schema
-    assert "-- values of status: 'approved', 'pending', 'rejected'" in schema
-    assert "values of name: 'Engineering'" in schema  # departments: 6 names, listed
-    assert "values of job_title" not in schema  # too many to list
-    assert "values of claim_date" not in schema
-
-
-def test_the_schema_is_read_through_the_walls(database):
-    """describe_table needs no PRAGMA, so the authorizer can keep refusing every PRAGMA."""
-    with pytest.raises(sqlite3.DatabaseError, match="not authorized"):
-        database.run("SELECT * FROM pragma_table_info('budgets')")
-
-
-def test_the_database_is_rebuilt_when_its_data_changes(database):
-    database.ensure()
-    os.utime(database.path, (1, 1))  # pretend it was built long before the CSV files
-    database.ensure()
-    assert database.path.stat().st_mtime > 1  # rebuilt from the newer files
-    built = database.path.stat().st_mtime
-    database.ensure()
-    assert database.path.stat().st_mtime == built  # up to date: left alone
-
-
-def test_the_sql_prompt_uses_the_listed_values():
-    sql = load_prompt("sql")
-    assert sql.version == "v2" and "use those values exactly" in sql.system
-    assert "expense claims" in load_prompt("router").system
-    assert "several sources" in load_prompt("agent").system
-
-
-def test_a_spending_question_runs_on_the_csv_table(database):
-    sql = ("SELECT ROUND(SUM(amount_usd), 2) AS spent FROM expense_claims "
-           "WHERE category = 'travel' AND status = 'approved'")
-    llm = FakeListChatModel(responses=["database", sql, '{"answerable": true, "answer": '
-                                       '"See [1].", "citations": []}'])
-    retriever = InMemoryVectorStore(EMBEDDINGS).as_retriever()
-    result = build_graph(llm, retriever, database=database).invoke(
-        {"question": "How much was spent on travel?"})
-    assert result["sql"] == sql and result["actions"][-1] == "query database → 1 row"
-
-
-# ---------------------------------------------------------------
 # API and CLI
 # ---------------------------------------------------------------
 def api_client(settings, tmp_path, documents) -> TestClient:
@@ -366,8 +282,3 @@ def test_images_are_upload_types_now():
 def test_the_sample_folder_loads_with_the_report(tmp_path):
     sources = {d.metadata["source"] for d in load_path(ROOT / "data" / "sample")}
     assert "northwind_annual_report_2026.pdf" in sources
-
-
-# ---------------------------------------------------------------
-# GraphRAG (scripts/graphrag_demo.py): the concept, in a few lines
-# ---------------------------------------------------------------

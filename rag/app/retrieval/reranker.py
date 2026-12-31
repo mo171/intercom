@@ -8,19 +8,11 @@ Why is the reranker more precise? A vector search compares two vectors made SEPA
 (the question's and the chunk's). A reranker reads the question and the chunk TOGETHER,
 so it can tell "mentions parking" from "answers the parking question".
 
-Two rerankers, one factory (pick with RERANKER in .env):
-
-| RERANKER      | How it scores                         | Cost                         |
-|---------------|---------------------------------------|------------------------------|
-| llm           | the LLM rates every candidate 0–10    | one LLM call per question    |
-| cross-encoder | a small local model (sentence-        | free per question, but a     |
-|               | transformers), made for this job      | ~100 MB download + CPU time  |
-| none          | keep the first top_k candidates       | free                         |
+RERANKER=llm: the LLM rates every candidate 0-10, in one call per question.
+RERANKER=none: keep the first top_k candidates, free.
 """
 
-import importlib.util
 import re
-from functools import lru_cache
 from typing import Protocol
 
 from langchain_core.documents import Document
@@ -49,9 +41,6 @@ def best_first(documents: list[Document], scores: list[float], top_n: int) -> li
     return [with_score(documents[i], score) for score, i in ranked[:top_n]]
 
 
-# ---------------------------------------------------------------
-# 1. LLM reranker (the default)
-# ---------------------------------------------------------------
 class LLMReranker:
     """Ask the LLM to rate ALL candidates in one call ("listwise"): one call, not twenty."""
 
@@ -82,57 +71,6 @@ def parse_scores(reply: str, count: int) -> list[float] | None:
     return scores if found else None
 
 
-# ---------------------------------------------------------------
-# 2. Cross-encoder: a local model trained for exactly this (optional extra)
-# ---------------------------------------------------------------
-class CrossEncoderReranker:
-    """Scores each (question, chunk) pair with a model such as ms-marco-MiniLM-L-6-v2."""
-
-    def __init__(self, model):
-        self.model = model  # anything with .predict([(question, text), ...]) → scores
-
-    def rerank(self, question: str, documents: list[Document], top_n: int) -> list[Document]:
-        if not documents:
-            return []
-        scores = self.model.predict([(question, doc.page_content) for doc in documents])
-        return best_first(documents, [float(s) for s in scores], top_n)
-
-
-@lru_cache
-def load_cross_encoder(model_name: str):
-    """Load the model once (the first call downloads it, about 100 MB)."""
-    try:
-        from sentence_transformers import CrossEncoder
-    except ImportError as error:  # the optional extra isn't installed
-        raise RuntimeError(
-            "RERANKER=cross-encoder needs sentence-transformers: run `uv sync --extra rerank`"
-            " (or set RERANKER=llm)"
-        ) from error
-    return CrossEncoder(model_name)
-
-
-# ---------------------------------------------------------------
-# The factory
-# ---------------------------------------------------------------
-RERANKERS = {
-    "none": lambda settings, llm: None,
-    "llm": lambda settings, llm: LLMReranker(llm),
-    "cross-encoder": lambda settings, llm: CrossEncoderReranker(
-        load_cross_encoder(settings.cross_encoder_model)
-    ),
-}
-
-
-def available_rerankers() -> list[str]:
-    """The rerankers this installation can run: cross-encoder only with its extra.
-
-    find_spec() checks that the package is installed without importing it (importing
-    torch takes seconds). GET /info uses this, so the UI never offers what would fail.
-    """
-    installed = importlib.util.find_spec("sentence_transformers") is not None
-    return [name for name in RERANKERS if name != "cross-encoder" or installed]
-
-
 def get_reranker(settings: Settings, llm: BaseChatModel) -> Reranker | None:
-    """The reranker chosen by RERANKER in .env (None = no reranking)."""
-    return RERANKERS[settings.reranker](settings, llm)
+    """The reranker chosen by RERANKER (None = no reranking)."""
+    return LLMReranker(llm) if settings.reranker == "llm" else None

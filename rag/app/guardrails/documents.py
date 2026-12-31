@@ -2,7 +2,7 @@
 Section 14: documents are untrusted input too (indirect prompt injection, OWASP LLM01).
 
 Anyone who can get text into the knowledge base can talk to the model: an uploaded
-vendor PDF, a web page (Section 9's web search), a wiki page anyone may edit. So every
+vendor PDF, a wiki page anyone may edit. So every
 chunk is screened BEFORE it is stored (SCAN_DOCUMENTS):
 
     clean      invisible characters removed (hidden instructions become visible)

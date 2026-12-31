@@ -1,9 +1,5 @@
-"""
-Section 17: incremental indexing, job stores, the Redis queue and its workers.
-
-Offline: an in-memory vector store, fake embeddings that count their calls, and
-fakeredis instead of a Redis server. The RQ worker is real (SimpleWorker, burst mode).
-"""
+"""Incremental indexing, job statuses and failures. Offline: an in-memory store, and fake
+embeddings that count their calls."""
 
 import httpx
 import pytest
@@ -13,14 +9,11 @@ from langchain_core.language_models import FakeListChatModel
 from langchain_core.vectorstores import InMemoryVectorStore
 
 from app.api.main import create_app
-from app.api.services import DocumentService, build_services
+from app.api.services import build_services
 from app.ingestion.index import DocumentIndex, delete_file, index_file, settings_key
 from app.ingestion.pipeline import ingest
 from app.workers import Ingestor, MemoryJobStore
-from app.workers.jobs import PREFIX, RedisJobStore
 from tests.fakes import provider_error
-
-fakeredis = pytest.importorskip("fakeredis")
 
 POLICY = """# Travel policy
 
@@ -153,16 +146,10 @@ def test_the_index_is_per_tenant(chunked, store, tmp_path):
 
 
 # ---------------------------------------------------------------
-# Job stores: memory and Redis
+# Job statuses
 # ---------------------------------------------------------------
-@pytest.fixture(params=["memory", "redis"])
-def jobs(request):
-    if request.param == "memory":
-        return MemoryJobStore()
-    return RedisJobStore(fakeredis.FakeRedis(), ttl_days=1)
-
-
-def test_a_jobs_status_comes_from_its_files(jobs):
+def test_a_jobs_status_comes_from_its_files():
+    jobs = MemoryJobStore()
     job = jobs.create("j1", ["a.md", "b.md"], "northwind")
     assert job.status == "queued" and [f.status for f in job.files] == ["queued", "queued"]
     jobs.update("j1", 0, status="running")
@@ -175,30 +162,14 @@ def test_a_jobs_status_comes_from_its_files(jobs):
     assert jobs.get("nope") is None
 
 
-def test_redis_jobs_expire_and_each_file_is_its_own_field():
-    redis = fakeredis.FakeRedis()
-    store = RedisJobStore(redis, ttl_days=7)
-    store.create("j1", ["a.md", "b.md"], "northwind")
-    assert 0 < redis.ttl(PREFIX + "j1") <= 7 * 24 * 3600
-    assert sorted(redis.hkeys(PREFIX + "j1")) == [b"file:0", b"file:1", b"meta"]
-    # a second API process (or a worker) sees the same job
-    assert RedisJobStore(redis).get("j1")[0].files[1].name == "b.md"
-
-
 # ---------------------------------------------------------------
-# Failures: transient → retried, permanent → failed at once
+# Failures
 # ---------------------------------------------------------------
-def test_a_transient_error_is_raised_for_a_retry_until_the_last_attempt(chunked, tmp_path):
+def test_a_provider_that_is_down_fails_the_file_with_a_reason(chunked, tmp_path):
     jobs, path = MemoryJobStore(), write_policy(tmp_path)
-    ingestor = Ingestor(InMemoryVectorStore(FailingEmbeddings(size=16)), chunked, jobs,
-                        DocumentIndex())
     jobs.create("j1", [path.name], "northwind")
-    with pytest.raises(httpx.ConnectError):
-        ingestor.run_file("j1", 0, str(path), "northwind", "everyone", last_attempt=False)
-    file = jobs.get("j1")[0].files[0]
-    assert file.status == "queued" and "retrying" in file.error
-
-    ingestor.run_file("j1", 0, str(path), "northwind", "everyone", last_attempt=True)
+    Ingestor(InMemoryVectorStore(FailingEmbeddings(size=16)), chunked, jobs,
+             DocumentIndex()).run_file("j1", 0, path, "northwind", "everyone")
     job = jobs.get("j1")[0]
     assert job.status == "failed" and "could not be reached" in job.files[0].error
 
@@ -210,8 +181,8 @@ def test_a_broken_file_fails_alone(chunked, store, tmp_path):
     ingestor = Ingestor(store, chunked, jobs, DocumentIndex())
     jobs.create("j1", [broken.name, good.name], "northwind")
     for n, path in enumerate([broken, good]):
-        ingestor.run_file("j1", n, str(path), "northwind", "everyone", last_attempt=False)
-    job = jobs.get("j1")[0]  # permanent: no retry, even though attempts were left
+        ingestor.run_file("j1", n, path, "northwind", "everyone")
+    job = jobs.get("j1")[0]
     assert [f.status for f in job.files] == ["failed", "done"] and job.status == "done"
 
 
@@ -231,64 +202,10 @@ def test_errors_are_transient_through_their_causes():
     assert not is_transient(ValueError("not a PDF"))
 
 
-def test_the_last_failed_attempt_marks_the_file_failed_even_without_an_ingestor(
-        monkeypatch):
-    """The vector database was down for every attempt: the worker never built its
-    ingestor, but the job must not show the file as queued forever."""
-    from types import SimpleNamespace
-
-    from app.workers import tasks
-
-    redis = fakeredis.FakeRedis()
-    jobs = RedisJobStore(redis)
-    jobs.create("j1", ["a.md"], "northwind")
-    monkeypatch.setattr(tasks, "_ingestor", None)
-    monkeypatch.setattr(RedisJobStore, "from_settings", classmethod(lambda cls, s: jobs))
-    error = ConnectionError("refused")
-
-    tasks.file_stopped(SimpleNamespace(retries_left=1, args=("j1", 0)), redis,
-                       ConnectionError, error, None)
-    assert jobs.get("j1")[0].files[0].status == "queued"  # it will run again
-    tasks.file_stopped(SimpleNamespace(retries_left=0, args=("j1", 0)), redis,
-                       ConnectionError, error, None)
-    file = jobs.get("j1")[0].files[0]
-    assert file.status == "failed" and "could not be reached" in file.error
-
-
 # ---------------------------------------------------------------
-# The Redis queue and a real RQ worker (fakeredis, burst mode)
+# The API
 # ---------------------------------------------------------------
-def test_redis_queue_files_are_ingested_by_a_worker(chunked, store, tmp_path, monkeypatch):
-    pytest.importorskip("rq")
-    from rq import SimpleWorker
-
-    from app.workers import tasks
-    from app.workers.queue import RedisQueue
-
-    redis = fakeredis.FakeRedis()
-    jobs = RedisJobStore(redis)
-    # the worker's ingestor: the same store and jobs as the test (a real one builds its own)
-    monkeypatch.setattr(tasks, "_ingestor", Ingestor(store, chunked, jobs, DocumentIndex()))
-    settings = chunked.model_copy(update={"ingest_retries": 0})
-    queue = RedisQueue.from_settings(settings, connection=redis)
-    service = DocumentService(store, settings, jobs=jobs, queue=queue)
-
-    paths = [write_policy(tmp_path), write_policy(tmp_path, 99, name="other.md")]
-    job = service.create_job([p.name for p in paths])
-    service.enqueue(job, paths)
-    assert queue.waiting() == 2 and service.get_job(job.id).status == "queued"
-
-    SimpleWorker([queue.queue], connection=redis).work(burst=True)
-    done = service.get_job(job.id)
-    assert queue.waiting() == 0
-    assert done.status == "done" and [f.action for f in done.files] == ["added", "added"]
-    assert done.chunks == len(store.store)
-
-
-# ---------------------------------------------------------------
-# The API: DELETE /documents/{source} · POST /documents/reindex
-# ---------------------------------------------------------------
-def test_api_deletes_one_document_and_reindexes_stale_files(chunked, tmp_path):
+def test_the_api_skips_an_unchanged_file_and_deletes_one_document(chunked, tmp_path):
     settings = chunked.model_copy(update={"upload_dir": str(tmp_path / "uploads")})
     store = InMemoryVectorStore(CountingEmbeddings(size=16))
     services = build_services(settings, llm=FakeListChatModel(responses=["x"]),
@@ -302,11 +219,6 @@ def test_api_deletes_one_document_and_reindexes_stale_files(chunked, tmp_path):
         again = client.post("/documents", files=[("files", ("travel.md", body, "text/markdown"))])
         assert client.get(f"/jobs/{again.json()['id']}").json()["files"][0]["action"] == \
             "unchanged"
-
-        assert client.post("/documents/reindex").status_code == 204  # nothing is stale
-        everything = client.post("/documents/reindex", params={"everything": True})
-        assert everything.status_code == 202 and everything.json()["kind"] == "reindex"
-        assert len(everything.json()["files"]) == 2
 
         assert client.delete("/documents/travel.md").status_code == 204
         sources = [d["source"] for d in client.get("/documents").json()["documents"]]

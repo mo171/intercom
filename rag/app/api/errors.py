@@ -11,7 +11,6 @@ bug report leads straight to the log.
 |--------------------------------------|--------|----------------------------|
 | bad request body (schemas.py)        | 422    | invalid_request            |
 | our own checks (ApiError)            | 4xx    | e.g. unsupported_file_type |
-| unknown session (Section 8)          | 404    | session_not_found          |
 | no key or token, or a bad one (S. 11)| 401    | not_authenticated, ...     |
 | not allowed: role, scope (Section 11)| 403    | forbidden                  |
 | model provider: rate limit           | 429    | llm_rate_limited           |
@@ -62,14 +61,6 @@ def to_api_error(exc: Exception) -> ApiError:
     return ApiError(500, "internal_error", "Something went wrong on our side.")
 
 
-def count_error(request: Request, code: str) -> None:
-    """Section 16: movinmind_errors_total{code}, for the error-rate alert."""
-    services = getattr(request.app.state, "services", None)
-    observer = getattr(services, "observer", None)
-    if observer is not None and observer.metrics is not None:
-        observer.metrics.errors.labels(code).inc()
-
-
 def error_body(error: ApiError, request: Request, details: list | None = None) -> dict:
     body = {"code": error.code, "message": error.message,
             "request_id": getattr(request.state, "request_id", None)}
@@ -84,7 +75,6 @@ def add_error_handlers(app: FastAPI) -> None:
         error = ApiError(422, "invalid_request", "The request is not valid. See details.")
         # jsonable_encoder: the error list can hold values JSON can't encode as they are
         details = jsonable_encoder(exc.errors(), exclude={"ctx", "url"})
-        count_error(request, error.code)
         return JSONResponse(error_body(error, request, details), status_code=422)
 
     @app.exception_handler(HTTPException)
@@ -92,13 +82,11 @@ def add_error_handlers(app: FastAPI) -> None:
         # FastAPI's own errors (404 unknown URL, 405 wrong method...), in our shape
         code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
         error = ApiError(exc.status_code, code, str(exc.detail))
-        count_error(request, code)
         return JSONResponse(error_body(error, request), status_code=exc.status_code,
                             headers=exc.headers)
 
     async def known_or_unknown(request: Request, exc: Exception):
         error = to_api_error(exc)
-        count_error(request, error.code)
         if error.status >= 500:
             log.error("request %s failed", getattr(request.state, "request_id", "?"),
                       exc_info=exc)

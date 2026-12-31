@@ -93,16 +93,11 @@ CHAT_SYSTEM = load_prompt("chat").system
 ROUTER_PROMPT = get_prompt("router")
 CHAT_PROMPT = get_prompt("chat")
 REWRITE_PROMPT = get_prompt("rewrite")  # Section 4: query transformations
-MULTI_QUERY_PROMPT = get_prompt("multi_query")
-HYDE_PROMPT = get_prompt("hyde")
-DECOMPOSE_PROMPT = get_prompt("decompose")
 RERANK_PROMPT = get_prompt("rerank")  # Section 4: the LLM reranker
 CONTEXT_PROMPT = get_prompt("context")  # Section 4: contextual chunks
-SUMMARY_PROMPT = get_prompt("summary")  # Section 8: conversation memory
 GRADE_PROMPT = get_prompt("grade")  # Section 9: corrective RAG
 RETRY_PROMPT = get_prompt("retry")
 SQL_PROMPT = get_prompt("sql")  # Section 9: text-to-SQL
-AGENT_SYSTEM = load_prompt("agent").system  # Section 9: the ReAct agent
 DESCRIBE_IMAGE = load_prompt("describe_image")  # Section 10: images → words (system + human)
 # The answer prompt has several versions: generator.py loads the chosen one
 # (RAG_PROMPT_VERSION in .env).

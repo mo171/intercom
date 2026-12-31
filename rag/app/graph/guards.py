@@ -4,8 +4,7 @@ Section 14: the guards, as two nodes around the graph (the workflow and the agen
     START → guard_input ─┬─ blocked ─────────────────────────────────────────► END
                          └─ allowed ─► route → … → generate / chat ─► guard_output → END
 
-Putting them IN the graph, not in the API, means every client gets them: the API, the
-Streamlit UI, the CLI and the evaluation runner all call the graph.
+Putting them in the graph means everything that calls it is guarded.
 Both are optional: build_graph() without guards is Section 13's graph exactly.
 """
 
