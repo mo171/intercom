@@ -1,12 +1,7 @@
 """
-Providers = the "plugs" for outside services.
-
-Each file has ONE factory function that builds a LangChain component from settings:
+The outside services, one factory each: change a model or a provider here, and nowhere else.
 
     llm.py          get_llm()           → ChatGoogleGenerativeAI
     embeddings.py   get_embeddings()    → GeminiEmbeddings
-    vectorstore.py  get_vector_store()  → Chroma
-
-The rest of the app never creates these objects itself, so changing a model
-or a database means editing one function.
+    errors.py       what a failed call means
 """

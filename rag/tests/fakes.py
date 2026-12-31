@@ -19,7 +19,9 @@ import hashlib
 import json
 import math
 import re
+from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
@@ -28,6 +30,11 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
+
+from app.ingestion.indexer import Indexer
+from app.retrieval.retriever import ScopedRetriever
+from app.store.files import StoredFile
+from app.store.memory import MemoryStore
 
 
 # ---------------------------------------------------------------
@@ -210,13 +217,35 @@ class FixedRetriever(BaseRetriever):
     documents: list[Document] = Field(default_factory=list)
     queries: list[str] = Field(default_factory=list)
 
-    def _get_relevant_documents(self, query, *, run_manager):
+    def _get_relevant_documents(self, query, *, run_manager, scope=None):
         self.queries.append(query)
         return self.documents
 
 
 def passages(*texts: str, source: str = "handbook.md", section: str = "Leave") -> list[Document]:
     return [Document(t, metadata={"source": source, "section": section}) for t in texts]
+
+
+WORKSPACE = UUID("0190a000-0000-7000-8000-000000000001")
+
+
+def filled_store(settings, *paths: Path, workspace: UUID = WORKSPACE, llm=None) -> MemoryStore:
+    """These files, indexed for real in one workspace of an in-memory store."""
+    store, files = MemoryStore(), {str(n): path for n, path in enumerate(paths)}
+
+    class Disk:
+        def read(self, key: str, max_bytes: int) -> StoredFile:
+            return StoredFile(files[key.split(".")[0]].read_bytes(), None)
+
+    indexer = Indexer(store, Disk(), KeywordEmbeddings(), settings, llm)
+    for n, path in files.items():
+        source = store.add_source(workspace, path.name, storage_key=n + path.suffix)
+        assert indexer.index(workspace, source).status == "ready", path
+    return store
+
+
+def retriever_for(store: MemoryStore, k: int = 20) -> ScopedRetriever:
+    return ScopedRetriever(store=store, embeddings=KeywordEmbeddings(), k=k)
 
 
 # ---------------------------------------------------------------

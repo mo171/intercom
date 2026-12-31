@@ -20,7 +20,7 @@ from fastapi import Depends, Request
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 
 from app.api.errors import ApiError
-from app.api.services import ChatService, DocumentService, Services
+from app.api.services import ChatService, Services
 from app.auth import InvalidToken, User, read_token
 
 
@@ -30,12 +30,6 @@ def get_services(request: Request) -> Services:
 
 def get_chat_service(services: Annotated[Services, Depends(get_services)]) -> ChatService:
     return services.chat
-
-
-def get_document_service(
-    services: Annotated[Services, Depends(get_services)],
-) -> DocumentService:
-    return services.documents
 
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)  # adds 🔒 to /docs
@@ -94,5 +88,4 @@ def current_user(
 
 ServicesDep = Annotated[Services, Depends(get_services)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
-DocumentServiceDep = Annotated[DocumentService, Depends(get_document_service)]
 UserDep = Annotated[User | None, Depends(current_user)]  # Section 11

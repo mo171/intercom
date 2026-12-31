@@ -3,15 +3,13 @@
 import pytest
 from docx import Document as WordDocument
 from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding
 
 from app.config import ROOT, Settings
 from app.generation.prompts import format_context
 from app.ingestion.chunker import STRATEGIES, split_documents
 from app.ingestion.loaders import SUPPORTED, load_csv, load_docx, load_file, load_html
 from app.ingestion.metadata import source_label
-from app.ingestion.pipeline import chunk_id, chunk_path, ingest
-from app.providers.vectorstore import get_vector_store
+from app.ingestion.pipeline import chunk_path
 
 SAMPLE = ROOT / "data" / "sample"
 
@@ -139,29 +137,3 @@ def test_source_label(metadata, label):
 def test_context_shows_the_section_for_citations():
     doc = Document("24 days.", metadata={"source": "a.md", "section": "Leave"})
     assert format_context([doc]) == "[1] (source: a.md — Leave)\n24 days."
-
-
-def test_same_text_in_different_sections_gets_different_ids():
-    a = Document("Ask HR.", metadata={"source": "a.md", "section": "Leave", "start_index": 0})
-    b = Document("Ask HR.", metadata={"source": "a.md", "section": "Pension", "start_index": 0})
-    assert chunk_id(a) != chunk_id(b)
-
-
-def test_ingest_stores_rich_metadata(tmp_path):
-    settings = Settings(_env_file=None, chroma_path=str(tmp_path / "chroma"),
-                        image_descriptions="off")
-    store = get_vector_store(settings, DeterministicFakeEmbedding(size=32))
-
-    count = ingest(SAMPLE, store, settings)
-
-    metadatas = store.get(include=["metadatas"])["metadatas"]
-    assert len(metadatas) == count
-    assert {m["file_type"] for m in metadatas} == {"md", "docx", "html", "csv", "pdf"}
-    assert all("ingested_at" in m for m in metadatas)
-    assert any(m.get("section") == "Health insurance" for m in metadatas)
-    assert any(m.get("row") == 3 for m in metadatas)
-
-
-# ---------------------------------------------------------------
-# The chunking experiment (scripts/compare_chunking.py)
-# ---------------------------------------------------------------

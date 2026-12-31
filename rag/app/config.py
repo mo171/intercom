@@ -43,11 +43,16 @@ class Settings(BaseSettings):
     # {"gemini-3.1-flash-lite": [0.25, 0.025, 1.50]}  input, cached input, output
     model_prices: dict[str, list[float]] = {}
 
-    # ---- Vector store ----
-    # Local, until the store moves to the shared Postgres database.
-    collection_name: str = "movinmind"
-    chroma_path: str = "storage/chroma"  # a folder, relative to the project
-    index_db: str = "storage/index.db"  # what each file's chunks are, to update only changes
+    # ---- Database and files: MovinDesk's own ----
+    # The `rag_service` user of the Postgres database (Neon's pooled address)
+    database_url: SecretStr | None = None
+    # The bucket the website uploads files to
+    uploads_bucket: str = "uploads"
+    aws_region: str = ""
+    aws_endpoint_url_s3: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: SecretStr = SecretStr("")
+    max_source_mb: int = 10  # the website's limit too: a bigger file is refused
 
     # ---- Ingestion ----
     # How documents are cut into chunks: "fixed", "recursive" or "markdown" (by section).
@@ -63,12 +68,10 @@ class Settings(BaseSettings):
     # which are then searched like any chunk. One call per picture, at ingestion only.
     image_descriptions: Literal["off", "llm"] = "llm"
     vision_model: str = ""  # the model that reads images. Empty = LLM_MODEL
-    image_dir: str = "storage/images"  # where extracted images are kept
 
     # ---- Answering ----
     top_k: int = 4  # chunks that finally reach the LLM
-    retrieval_mode: Literal["vector", "hybrid"] = "hybrid"  # hybrid = vectors + BM25 keywords
-    fetch_k: int = 20  # candidates fetched per search, before reranking cuts them to top_k
+    fetch_k: int = 20  # candidates per search (by meaning and by keywords), before reranking
     reranker: Literal["none", "llm"] = "llm"  # "llm": the model scores the candidates
     # With RERANKER=llm: if even the best chunk scores below this (0-10), the answer is
     # "I don't know", without asking the LLM to write one.
@@ -81,19 +84,17 @@ class Settings(BaseSettings):
     # ---- API ----
     # AUTH=off: if set, every request must send it in the X-API-Key header.
     api_key: SecretStr | None = None
-    max_upload_mb: int = 10  # bigger uploads are refused with 413
-    upload_dir: str = "data/uploads"  # where uploaded files are kept, relative to the project
 
     # ---- Users and tenants ----
-    # off  one company, no accounts: everyone sees every document (development only).
-    # on   every request is made by a user of a tenant, and only ever finds that tenant's
-    #      chunks, in the groups the user belongs to.
+    # off  development only: every request is DEV_WORKSPACE_ID's
+    # on   every request is made by a user of a workspace, and only ever finds that
+    #      workspace's documents, in the groups the user belongs to
     auth: Literal["off", "on"] = "off"
     users_db: str = "storage/users.db"  # users and the hashes of their API keys
     # Signs the tokens (JWT, HS256): a secret of at least 32 characters
     jwt_secret: SecretStr | None = None
     jwt_minutes: int = 30  # a token works this long; then the client asks for a new one
-    default_tenant: str = "northwind"  # AUTH=off: the tenant everything belongs to
+    dev_workspace_id: str = ""  # AUTH=off: the workspace whose documents are searched
 
     # ---- Evaluation ----
     judge_model: str = ""  # grades the answers in evals/. Empty = LLM_MODEL

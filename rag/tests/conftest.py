@@ -21,10 +21,11 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from tests.fakes import NetworkBlocked
+from tests.fakes import WORKSPACE, NetworkBlocked
 
 TESTS = Path(__file__).parent
-LAYERS = {"live": "calls Gemini (needs GEMINI_API_KEY, uses the free daily quota)"}
+LAYERS = {"db": "uses the development database (packages/db/.env and .env)",
+          "live": "calls Gemini (needs GEMINI_API_KEY, uses the free daily quota)"}
 
 
 def pytest_addoption(parser):
@@ -73,12 +74,6 @@ def no_network(request, monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_ex)
 
 
-@pytest.fixture(autouse=True)
-def no_disk_index(monkeypatch):
-    """Tests never read or write storage/index.db."""
-    monkeypatch.setenv("INDEX_DB", ":memory:")
-
-
 # ---------------------------------------------------------------
 # Settings and snapshots
 # ---------------------------------------------------------------
@@ -89,7 +84,8 @@ def settings() -> Settings:
     No passage grading (it adds a reply to every script; tests/test_graph.py covers it) and
     no picture descriptions (tests/test_multimodal.py passes a fake describer)."""
     return Settings(_env_file=None, gemini_api_key="sk-test-not-a-real-key",
-                    grade_documents=False, image_descriptions="off")
+                    dev_workspace_id=str(WORKSPACE), grade_documents=False,
+                    image_descriptions="off")
 
 
 @pytest.fixture

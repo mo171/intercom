@@ -16,15 +16,16 @@ what the code expects. Run them before changing models or prompts, and nightly.
 """
 
 import pytest
-from langchain_core.vectorstores import InMemoryVectorStore
 
 from app.config import ROOT, Settings
-from app.graph.builder import graph_from_store
-from app.ingestion.pipeline import ingest
+from app.graph.builder import graph_from_settings
 from app.providers.embeddings import get_embeddings
 from app.providers.llm import get_llm
+from app.retrieval.retriever import ScopedRetriever
+from app.store import Scope
 from evals.dataset import load_dataset
 from evals.judge import judge_answer
+from evals.run import index_folder
 from tests.checks import answer_problems, most_runs, similarity
 
 EXAMPLES = {e.id: e for e in load_dataset()}
@@ -35,8 +36,8 @@ RUNS, NEED = 3, 2  # each question 3 times; 2 good answers pass (k-of-n)
 def live_settings(gemini_key) -> Settings:
     # Only the key comes from your environment; everything else is fixed, so the result
     # doesn't depend on what your .env happens to say today.
-    return Settings(_env_file=None, gemini_api_key=gemini_key, web_search="off",
-                    sql_database="", image_descriptions="off", grade_documents=False,
+    return Settings(_env_file=None, gemini_api_key=gemini_key,
+                    image_descriptions="off", grade_documents=False,
                     reranker="none", auth="off")
 
 
@@ -47,13 +48,15 @@ def embeddings(live_settings):
 
 @pytest.fixture(scope="module")
 def graph(live_settings, embeddings):
-    store = InMemoryVectorStore(embeddings)
-    ingest(ROOT / "data" / "sample", store, live_settings)
-    return graph_from_store(store, get_llm(live_settings), live_settings)
+    llm = get_llm(live_settings)
+    store, workspace, _ = index_folder(ROOT / "data" / "sample", live_settings, llm, embeddings)
+    retriever = ScopedRetriever(store=store, embeddings=embeddings, k=live_settings.fetch_k)
+    return graph_from_settings(retriever, llm, live_settings), Scope(workspace)
 
 
 def ask(graph, example_id: str) -> dict:
-    return graph.invoke({"question": EXAMPLES[example_id].question})
+    compiled, scope = graph
+    return compiled.invoke({"question": EXAMPLES[example_id].question, "scope": scope})
 
 
 @pytest.mark.parametrize("example_id", ["sick-days", "probation", "pto-synonym"])

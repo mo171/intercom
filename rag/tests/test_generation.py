@@ -7,18 +7,16 @@ import json
 
 import pytest
 from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
-from langchain_core.retrievers import BaseRetriever
-from langchain_core.vectorstores import InMemoryVectorStore
 
 from app.generation import prompts
 from app.generation.citations import check_citations, quote_in
 from app.generation.generator import NO_ANSWER, Citation, RagAnswer, parse_answer
 from app.generation.prompts import PROMPT_DIR, load_prompt, versions
 from app.generation.streaming import partial_answer, stream_graph
-from app.graph.builder import build_graph, graph_from_store
+from app.graph.builder import build_graph, graph_from_settings
 from app.graph.nodes import context_is_weak, make_generate_node
+from tests.fakes import FixedRetriever
 
 LEAVE = "Every full-time employee receives 24 days of paid leave per calendar year."
 SICK = "Employees receive 12 days of paid sick leave per year."
@@ -34,16 +32,9 @@ def as_json(answerable: bool, answer: str, *citations: tuple[int, str]) -> str:
                        "citations": [{"passage": n, "quote": q} for n, q in citations]})
 
 
-class FixedRetriever(BaseRetriever):
-    """Always finds the same two passages: the tests are about generation, not search."""
-
-    def _get_relevant_documents(self, query, *, run_manager):
-        return [doc(LEAVE), doc(SICK, source="sick.md")]
-
-
 @pytest.fixture
 def retriever():
-    return FixedRetriever()
+    return FixedRetriever(documents=[doc(LEAVE), doc(SICK, source="sick.md")])
 
 
 # ---------------------------------------------------------------
@@ -142,19 +133,18 @@ def test_weak_context_answers_without_calling_the_llm():
 
 
 def test_the_bar_is_only_used_with_the_llm_reranker(settings):
-    store = InMemoryVectorStore(DeterministicFakeEmbedding(size=8))
-    store.add_documents([doc(LEAVE), doc(SICK, source="sick.md")])
+    found = FixedRetriever(documents=[doc(LEAVE), doc(SICK, source="sick.md")])
     question = {"question": "What is the dress code?", "history": []}
 
     # LLM reranker: both passages score below MIN_RELEVANCE → "I don't know", no answer call.
     chosen = settings.model_copy(update={"reranker": "llm", "min_relevance": 3, "top_k": 2})
     llm = FakeListChatModel(responses=["documents", "1: 1\n2: 0", "SHOULD NOT BE USED"])
-    assert graph_from_store(store, llm, chosen).invoke(question)["answer"] == NO_ANSWER
+    assert graph_from_settings(found, llm, chosen).invoke(question)["answer"] == NO_ANSWER
 
     # No reranker, so no scores: the LLM sees the passages and decides.
     chosen = settings.model_copy(update={"reranker": "none", "min_relevance": 3})
     llm = FakeListChatModel(responses=["documents", "The documents don't say [1]."])
-    assert graph_from_store(store, llm, chosen).invoke(question)["answer"] != NO_ANSWER
+    assert graph_from_settings(found, llm, chosen).invoke(question)["answer"] != NO_ANSWER
 
 
 def test_model_can_say_it_cannot_answer(retriever):

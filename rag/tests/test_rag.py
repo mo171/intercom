@@ -2,26 +2,18 @@
 
 import pytest
 from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.vectorstores import InMemoryVectorStore
 
-from app.config import ROOT, Settings
+from app.config import ROOT
 from app.generation.generator import HISTORY_LIMIT, classify_question, recent
 from app.generation.prompts import format_context
 from app.graph.builder import build_graph
-from app.graph.nodes import make_retrieve_node
 from app.ingestion.chunker import split_documents
 from app.ingestion.loaders import load_path
-from app.ingestion.pipeline import ingest
-from app.providers.vectorstore import get_vector_store
-from app.retrieval.retriever import get_retriever
+from tests.fakes import FixedRetriever, passages
 
 SAMPLE = ROOT / "data" / "sample"
-FAKE_EMBEDDINGS = DeterministicFakeEmbedding(size=32)
-
-
 def test_loader_reads_every_sample_file():
     docs = load_path(SAMPLE)
     assert {d.metadata["source"] for d in docs} == {
@@ -41,40 +33,15 @@ def test_chunks_respect_size_and_keep_metadata():
     assert all("source" in c.metadata and "start_index" in c.metadata for c in chunks)
 
 
-def test_ingest_twice_does_not_duplicate(tmp_path):
-    settings = Settings(_env_file=None, chroma_path=str(tmp_path / "chroma"),
-                        image_descriptions="off")
-    store = get_vector_store(settings, FAKE_EMBEDDINGS)
-
-    first = ingest(SAMPLE, store, settings)
-    ingest(SAMPLE, store, settings)  # same files again
-
-    assert first > 0
-    assert len(store.get()["ids"]) == first  # overwritten, not duplicated
-
-
 def test_format_context_numbers_sources():
     docs = [Document("A", metadata={"source": "a.md"}), Document("B", metadata={"source": "b.md"})]
     assert format_context(docs) == "[1] (source: a.md)\nA\n\n[2] (source: b.md)\nB"
 
 
-def test_retrieve_node_returns_top_k_documents():
-    store = InMemoryVectorStore.from_documents(load_path(SAMPLE), FAKE_EMBEDDINGS)
-    node = make_retrieve_node(get_retriever(store, top_k=1))
-    assert len(node({"question": "How many leave days?"})["documents"]) == 1
-
-
-def sample_retriever(top_k: int = 3):
-    store = InMemoryVectorStore.from_documents(
-        split_documents(load_path(SAMPLE), 800, 150), FAKE_EMBEDDINGS
-    )
-    return get_retriever(store, top_k=top_k)
-
-
 def test_document_question_goes_retrieve_then_generate():
     # The fake LLM replies in order: 1st call = the router, 2nd call = the answer.
     fake_llm = FakeListChatModel(responses=["documents", "You get 24 days of paid leave [1]."])
-    graph = build_graph(fake_llm, sample_retriever(top_k=3))
+    graph = build_graph(fake_llm, FixedRetriever(documents=passages("a", "b", "c")))
 
     result = graph.invoke({"question": "How many days of paid leave do I get?"})
 
@@ -85,7 +52,7 @@ def test_document_question_goes_retrieve_then_generate():
 
 def test_small_talk_goes_to_chat_without_documents():
     fake_llm = FakeListChatModel(responses=["chat", "Hi Asha! How can I help?"])
-    graph = build_graph(fake_llm, sample_retriever())
+    graph = build_graph(fake_llm, FixedRetriever(documents=passages("24 days.")))
 
     history = [HumanMessage("My name is Asha."), AIMessage("Nice to meet you, Asha!")]
     result = graph.invoke({"question": "Hello again!", "history": history})

@@ -12,24 +12,18 @@ No vision model is called: the describer is a plain function, or a scripted chat
 import base64
 import io
 
-from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage
-from langchain_core.vectorstores import InMemoryVectorStore
 from PIL import Image
 
-from app.api.main import create_app
-from app.api.services import ChatService, DocumentService, Services
 from app.config import ROOT, Settings
 from app.generation.generator import describe_image
-from app.ingestion import pipeline
 from app.ingestion.chunker import split_documents, split_table
 from app.ingestion.loaders import LoadOptions, load_file, load_path
 from app.ingestion.metadata import source_label
-from app.ingestion.pipeline import ingest, load_options
-from app.retrieval.retriever import retrieve
+from app.ingestion.pipeline import load_options
 from tests.fakes import ScriptedLLM
 
 REPORT = ROOT / "data" / "sample" / "northwind_annual_report_2026.pdf"
@@ -83,15 +77,12 @@ def test_the_text_parser_is_section_2s_loader_tables_and_all():
 # ---------------------------------------------------------------
 # PDFs and files: images
 # ---------------------------------------------------------------
-def test_pdf_images_are_described_saved_and_numbered_as_figures(tmp_path):
+def test_pdf_images_are_described_and_numbered_as_figures():
     describe = Describer("A pie chart: Enterprise 52%, Mid-market 31%, Small business 17%.")
-    documents = load_file(REPORT, LoadOptions(describe=describe, image_dir=tmp_path))
+    documents = load_file(REPORT, LoadOptions(describe=describe))
     images = [d for d in documents if d.metadata["content_type"] == "image"]
     assert [(i.metadata["page"], i.metadata["figure"]) for i in images] == [(1, 1), (2, 2)]
     assert images[0].page_content.startswith("Figure 1 (page 2): A pie chart: Enterprise 52%")
-    name = images[0].metadata["image"]
-    assert name == "northwind_annual_report_2026-p2-1.png"
-    assert (tmp_path / name).read_bytes().startswith(b"\x89PNG")  # kept for the UI
 
     image, mime, context = describe.calls[0]
     assert mime == "image/png" and image.startswith(b"\x89PNG")
@@ -99,10 +90,9 @@ def test_pdf_images_are_described_saved_and_numbered_as_figures(tmp_path):
     assert "page 2" in context and "customer segments" in context  # the page's own words
 
 
-def test_an_image_the_model_calls_decorative_is_dropped(tmp_path):
-    documents = load_file(REPORT, LoadOptions(describe=Describer(""), image_dir=tmp_path))
+def test_an_image_the_model_calls_decorative_is_dropped():
+    documents = load_file(REPORT, LoadOptions(describe=Describer("")))
     assert not [d for d in documents if d.metadata["content_type"] == "image"]
-    assert not list(tmp_path.iterdir())
 
 
 def test_without_a_describer_images_are_skipped():
@@ -114,13 +104,13 @@ def test_an_image_file_is_described_and_tiny_icons_are_skipped(tmp_path):
     (tmp_path / "org-chart.png").write_bytes(png(400, 300))
     (tmp_path / "icon.png").write_bytes(png(32, 32))
     describe = Describer("An org chart: Sofia Rossi heads Engineering.")
-    options = LoadOptions(describe=describe, image_dir=tmp_path / "images")
+    options = LoadOptions(describe=describe)
 
     assert load_file(tmp_path / "icon.png", options) == []
     [document] = load_file(tmp_path / "org-chart.png", options)
     assert document.page_content == "An org chart: Sofia Rossi heads Engineering."
     assert document.metadata == {"source": "org-chart.png", "file_type": "png",
-                                 "content_type": "image", "image": "org-chart.png"}
+                                 "content_type": "image"}
     assert len(describe.calls) == 1  # the icon never reached the model
     assert load_file(tmp_path / "org-chart.png") == []  # no describer: nothing to index
 
@@ -201,78 +191,15 @@ def test_load_options_follow_the_settings_and_make_no_model_until_needed(monkeyp
     settings = Settings(_env_file=None, pdf_parser="text", image_descriptions="off")
     options = load_options(settings)
     assert options.pdf_parser == "text" and options.describe is None
-    assert options.image_dir == ROOT / "storage" / "images" / "northwind"  # Section 11: a tenant's
     on = settings.model_copy(update={"image_descriptions": "llm",
                                      "vision_model": "gemini-3.5-flash-lite"})
     assert load_options(on).describe is not None  # made, not called: still no model
     assert load_options(on, describe_images=False).describe is None  # `inspect` is free
 
 
-def test_ingest_stores_text_tables_and_figures_once(settings, tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline, "ROOT", tmp_path)  # images go to tmp_path/storage/images
-    store = InMemoryVectorStore(EMBEDDINGS)
-    on = settings.model_copy(update={"image_descriptions": "llm"})
-    llm = FakeListChatModel(responses=["A pie chart: Enterprise 52%.", "A bar chart: Berlin 73."])
-    count = ingest(REPORT, store, on, llm)
-    assert ingest(REPORT, store, on, llm) == count  # same ids: replaced, not duplicated
-    stored = [d["metadata"] for d in store.store.values()]
-    assert len(stored) == count
-    assert sorted(m["content_type"] for m in stored if m["content_type"] != "text") \
-        == ["image", "image", "table", "table"]
-    assert (tmp_path / "storage" / "images" / "northwind"  # Section 11: the tenant's folder
-            / "northwind_annual_report_2026-p3-2.png").exists()
-
-
-def test_search_can_be_limited_to_tables(settings):
-    store = InMemoryVectorStore(EMBEDDINGS)
-    ingest(REPORT, store, settings)
-    retriever = store.as_retriever(search_kwargs={"k": 10})
-    found = retrieve(retriever, "revenue by region", {"content_type": ["table"]})
-    assert found and {d.metadata["content_type"] for d in found} == {"table"}
-
-
 # ---------------------------------------------------------------
 # API and CLI
 # ---------------------------------------------------------------
-def api_client(settings, tmp_path, documents) -> TestClient:
-    class Fixed:
-        def invoke(self, state, *args, **kwargs):
-            return {"answer": "See [1].", "route": "documents", "documents": documents}
-
-    settings = settings.model_copy(update={"image_dir": str(tmp_path / "images")})
-    services = Services(settings, ChatService(Fixed()),
-                        DocumentService(InMemoryVectorStore(EMBEDDINGS), settings))
-    return TestClient(create_app(services), raise_server_exceptions=False)
-
-
-def test_sources_say_what_kind_of_passage_they_are(settings, tmp_path):
-    figure = Document("Figure 1 (page 2): a pie chart.", metadata={
-        "source": "r.pdf", "page": 1, "figure": 1, "content_type": "image", "image": "r-p2-1.png"})
-    table = Document("Table 1\n\n| a |\n| --- |", metadata={
-        "source": "r.pdf", "page": 0, "table": 1, "content_type": "table"})
-    with api_client(settings, tmp_path, [figure, table]) as client:
-        sources = client.post("/chat", json={"message": "q"}).json()["sources"]
-    assert [(s["content_type"], s["image"], s["label"]) for s in sources] == [
-        ("image", "r-p2-1.png", "r.pdf — Page 2 — Figure 1"),
-        ("table", None, "r.pdf — Page 1 — Table 1")]
-
-
-def test_images_are_served_and_nothing_else_is(settings, tmp_path):
-    (tmp_path / "images" / "northwind").mkdir(parents=True)  # Section 11: the tenant's folder
-    (tmp_path / "images" / "northwind" / "r-p2-1.png").write_bytes(png(120, 120))
-    (tmp_path / "secret.png").write_bytes(b"not for you")
-    with api_client(settings, tmp_path, []) as client:
-        response = client.get("/images/r-p2-1.png")
-        assert response.status_code == 200 and response.headers["content-type"] == "image/png"
-        assert response.content.startswith(b"\x89PNG")
-        for name in ["missing.png", "notes.txt"]:
-            response = client.get(f"/images/{name}")
-            assert response.status_code == 404, name
-            assert response.json()["error"]["code"] == "image_not_found"
-        # "../secret.png" is not even a route: the "/" makes it another path
-        assert client.get("/images/..%2Fsecret.png").status_code == 404
-
-
 def test_images_are_upload_types_now():
     from app.ingestion.loaders import SUPPORTED
 

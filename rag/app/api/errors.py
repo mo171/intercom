@@ -16,6 +16,7 @@ bug report leads straight to the log.
 | model provider: rate limit           | 429    | llm_rate_limited           |
 | model provider: wrong or missing key | 502    | llm_auth_failed            |
 | model provider: down or too slow     | 503    | llm_unavailable            |
+| the database can't be reached        | 503    | database_unavailable       |
 | anything else (a bug)                | 500    | internal_error             |
 
 The last row never shows the exception text: it could contain paths, keys or data.
@@ -24,10 +25,12 @@ The details go to the server log instead.
 
 import logging
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException
 
 from app.auth.access import AccessDenied
@@ -50,7 +53,7 @@ def to_api_error(exc: Exception) -> ApiError:
         return exc
     if isinstance(exc, AccessDenied):  # Section 11: who may do what
         return ApiError(403, "forbidden", str(exc))
-    # (A search refused for a missing scope, PermissionError, is OUR bug: a 500 below.)
+    # (A search refused for a missing scope, PermissionError, is our bug: a 500 below.)
     problem = provider_problem(exc)
     if problem == "rate_limited":
         return ApiError(429, "llm_rate_limited", "The language model is busy. Retry shortly.")
@@ -58,6 +61,8 @@ def to_api_error(exc: Exception) -> ApiError:
         return ApiError(502, "llm_auth_failed", "The server's model key was rejected.")
     if problem == "unavailable":
         return ApiError(503, "llm_unavailable", "The language model can't be reached.")
+    if isinstance(exc, psycopg.OperationalError | PoolTimeout):
+        return ApiError(503, "database_unavailable", "The database can't be reached.")
     return ApiError(500, "internal_error", "Something went wrong on our side.")
 
 

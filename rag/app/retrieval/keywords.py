@@ -1,30 +1,12 @@
-"""
-Hybrid search: vector search + BM25 keyword search, merged with Reciprocal Rank Fusion.
-
-Why both?
-    Vectors match MEANING:  "time off" finds "paid leave", even with no shared words.
-    BM25 matches WORDS:     "MFA", "Torstraße 88", "P2" are found exactly, where an
-                            embedding may blur them with similar-looking text.
-Each one catches what the other misses, so we run both and merge the two rankings.
-
-    question ─┬─► vector search ─► [c7, c2, c9, ...] ─┐
-              └─► BM25 search   ─► [c2, c4, c7, ...] ─┴─► RRF ─► [c2, c7, c4, c9, ...]
-"""
+"""Keyword ranking (BM25) and rank merging in plain Python, for app/store/memory.py and the free
+evaluation. The real store does both in SQL."""
 
 import math
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable
-from typing import Any, Literal
 
-from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
-from langchain_core.retrievers import BaseRetriever
-from langchain_core.vectorstores import VectorStore
-from pydantic import ConfigDict, PrivateAttr
-
-from app.retrieval.corpus import Corpus
-from app.retrieval.filters import Filters, python_filter, to_native_filter
 
 # ---------------------------------------------------------------
 # 1. BM25: the classic keyword ranking (used by search engines for decades)
@@ -112,51 +94,3 @@ def reciprocal_rank_fusion(rankings: list[list[Document]], k: int = 60) -> list[
                  metadata={**first_seen[key].metadata, "fusion_score": round(scores[key], 4)})
         for key in best
     ]
-
-
-# ---------------------------------------------------------------
-# 3. The retriever the graph uses
-# ---------------------------------------------------------------
-class HybridRetriever(BaseRetriever):
-    """Vector search, or vector + BM25 merged with RRF. Returns up to `k` chunks.
-
-    Use it like any LangChain retriever:  retriever.invoke("question", filters={...})
-    """
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    vector_store: VectorStore
-    k: int = 20
-    mode: Literal["vector", "hybrid"] = "hybrid"
-    # Section 11, fail closed: refuse any search whose filters lack these keys
-    # (AUTH=on: ("tenant", "group")). Forgetting the scope raises, it never searches all.
-    required: tuple[str, ...] = ()
-    _corpus: Corpus = PrivateAttr()
-    _bm25: BM25 | None = PrivateAttr(default=None)
-    _bm25_version: int = PrivateAttr(default=-1)
-
-    def model_post_init(self, context: Any) -> None:
-        self._corpus = Corpus(self.vector_store)
-
-    def bm25(self) -> BM25:
-        """The keyword index, rebuilt only when the stored chunks changed."""
-        documents = self._corpus.documents()
-        if self._bm25 is None or self._bm25_version != self._corpus.version:
-            self._bm25, self._bm25_version = BM25(documents), self._corpus.version
-        return self._bm25
-
-    def _get_relevant_documents(
-        self, query: str, *, run_manager: CallbackManagerForRetrieverRun,
-        filters: Filters | None = None,
-    ) -> list[Document]:
-        missing = [key for key in self.required if key not in (filters or {})]
-        if missing:
-            raise PermissionError(f"search refused: no {' or '.join(missing)} filter")
-        native = to_native_filter(self.vector_store, filters)
-        search_kwargs = {"filter": native} if native is not None else {}
-        by_meaning = self.vector_store.similarity_search(query, k=self.k, **search_kwargs)
-        if self.mode == "vector":
-            return by_meaning
-        keep = python_filter(filters) if filters else None
-        by_keywords = self.bm25().search(query, self.k, keep)
-        return reciprocal_rank_fusion([by_meaning, by_keywords])[: self.k]

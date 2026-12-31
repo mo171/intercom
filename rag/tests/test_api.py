@@ -8,22 +8,30 @@ import json
 import logging
 
 import httpx
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
-from langchain_core.vectorstores import InMemoryVectorStore
 from pydantic import SecretStr
 
 from app.api.errors import to_api_error
 from app.api.main import app as module_app
 from app.api.main import create_app
 from app.api.schemas import ChatRequest
-from app.api.services import ChatService, DocumentService, Services, build_services
+from app.api.services import ChatService, assemble, build_services, make_scope
 from app.graph.builder import build_graph
 from app.observability import logs
-from tests.fakes import FixedRetriever, passages, provider_error
+from app.store import Scope
+from app.store.memory import MemoryStore
+from tests.fakes import (
+    WORKSPACE,
+    FixedRetriever,
+    KeywordEmbeddings,
+    passages,
+    provider_error,
+    retriever_for,
+)
 from tests.fakes import answer_json as as_json
 
 LEAVE = "Every full-time employee receives 24 days of paid leave per calendar year."
@@ -35,18 +43,16 @@ def leave_retriever() -> FixedRetriever:
 
 
 @pytest.fixture
-def api_settings(settings, tmp_path):
-    return settings.model_copy(update={"upload_dir": str(tmp_path / "uploads"),
-                                       "reranker": "none", "max_upload_mb": 1})
+def api_settings(settings):
+    return settings.model_copy(update={"reranker": "none"})
 
 
-def make_client(settings, replies, *, graph=None, store=None) -> TestClient:
-    """An app whose LLM answers with `replies`, in order."""
+def make_client(settings, replies, *, graph=None, store=None, embeddings=None) -> TestClient:
+    """An app whose LLM answers with `replies`, in order, on an in-memory store."""
     llm = FakeListChatModel(responses=replies)
-    store = store or InMemoryVectorStore(DeterministicFakeEmbedding(size=32))
-    graph = graph or build_graph(llm, leave_retriever())
-    services = Services(settings, ChatService(graph),
-                        DocumentService(store, settings, llm))
+    services = assemble(settings, llm, embeddings or KeywordEmbeddings(),
+                        store or MemoryStore(), files=None)
+    services.chat.graph = graph or build_graph(llm, leave_retriever())
     # raise_server_exceptions=False: see the 500 response a client would get, not the crash
     return TestClient(create_app(services), raise_server_exceptions=False)
 
@@ -70,22 +76,40 @@ def test_health_is_always_ok(api_settings):
     assert response.json()["status"] == "ok" and response.json()["version"]
 
 
-def test_ready_checks_the_vector_store(api_settings):
+class DownStore(MemoryStore):
+    """The database can't be reached."""
+
+    def ping(self):
+        raise psycopg.OperationalError("connection to 10.0.0.1 refused")
+
+    def search(self, scope, question, vector, k):
+        self.ping()
+
+
+def test_ready_checks_the_database(api_settings):
     with make_client(api_settings, ["x"]) as client:
         assert client.get("/health/ready").json() == {
-            "status": "ready", "checks": {"vector_store": "ok"}}
-    # Not a vector store we know: counting it fails, as a database that is down would
-    with make_client(api_settings, ["x"], store=object()) as client:
+            "status": "ready", "checks": {"database": "ok"}}
+    with make_client(api_settings, ["x"], store=DownStore()) as client:
         response = client.get("/health/ready")
     assert response.status_code == 503
     assert response.json() == {"status": "not ready",
-                               "checks": {"vector_store": "error: TypeError"}}
+                               "checks": {"database": "error: OperationalError"}}
 
 
-def test_no_gemini_key_stops_the_server_at_startup(api_settings):
-    no_key = api_settings.model_copy(update={"gemini_api_key": None})
-    with pytest.raises(RuntimeError, match="GEMINI_API_KEY is not set"):
-        build_services(no_key)
+def test_a_database_that_is_down_is_a_503_that_names_no_address(api_settings):
+    graph = build_graph(FakeListChatModel(responses=["documents"]), retriever_for(DownStore()))
+    with make_client(api_settings, [], graph=graph) as client:
+        response = client.post("/chat", json={"message": "How much leave?"})
+    assert (response.status_code, response.json()["error"]["code"]) == (
+        503, "database_unavailable")
+    assert "10.0.0.1" not in response.text
+
+
+def test_missing_settings_stop_the_server_and_are_all_named(api_settings):
+    with pytest.raises(RuntimeError) as error:
+        build_services(api_settings.model_copy(update={"gemini_api_key": None}))
+    assert "GEMINI_API_KEY" in str(error.value) and "DATABASE_URL" in str(error.value)
 
 
 # ---------------------------------------------------------------
@@ -104,7 +128,7 @@ def test_chat_returns_the_answer_with_checked_citations_and_sources(api_settings
     assert body["sources"] == [{"number": 1, "source": "handbook.md", "section": "Leave",
                                 "label": "handbook.md — Leave", "page": None,
                                 "text": LEAVE, "relevance": None, "content_type": "text",
-                                "image": None, "suspicious": None}]
+                                "suspicious": None}]
 
 
 def test_small_talk_has_no_sources(api_settings):
@@ -119,16 +143,20 @@ def test_small_talk_has_no_sources(api_settings):
                     "warnings": [], "blocked": None, "model": None}
 
 
-def test_history_and_filters_reach_the_graph():
+def test_the_history_and_the_scope_reach_the_graph(api_settings):
     request = ChatRequest(message="And sick leave?",
                           history=[{"role": "user", "content": "PTO?"},
-                                   {"role": "assistant", "content": "24 days."}],
-                          filters={"source": ["handbook.md"]})
-    service = ChatService(graph=None)
-    state = service.initial_state(request)
+                                   {"role": "assistant", "content": "24 days."}])
+    state = ChatService(None, make_scope(api_settings)).initial_state(request)
     assert [m.type for m in state["history"]] == ["human", "ai"]
-    assert state["filters"] == {"source": ["handbook.md"]}
-    assert "filters" not in service.initial_state(ChatRequest(message="x", filters={}))
+    assert state["scope"] == Scope(WORKSPACE)
+
+
+def test_without_a_workspace_nothing_is_searched(api_settings):
+    nobody = api_settings.model_copy(update={"dev_workspace_id": ""})
+    with make_client(nobody, ["documents", "x"]) as client:
+        response = client.post("/chat", json={"message": "How much leave?"})
+    assert (response.status_code, response.json()["error"]["code"]) == (500, "no_workspace")
 
 
 @pytest.mark.parametrize("body", [{}, {"message": ""}, {"message": "x" * 4001},
@@ -218,83 +246,6 @@ def test_a_failure_mid_stream_arrives_as_an_error_event(api_settings):
 
 
 # ---------------------------------------------------------------
-# Documents: upload → background job → poll → chat
-# ---------------------------------------------------------------
-def test_upload_ingests_in_the_background_then_chat_finds_it(api_settings, tmp_path):
-    store = InMemoryVectorStore(DeterministicFakeEmbedding(size=32))
-    reply = as_json("24 days [1].", (1, "24 days of paid leave"))
-    llm = FakeListChatModel(responses=["documents", reply])
-    services = build_services(api_settings, llm=llm, vector_store=store)
-    with TestClient(create_app(services)) as client:
-        response = client.post("/documents",
-                               files=[("files", ("leave.md", HANDBOOK, "text/markdown"))])
-        assert response.status_code == 202
-        job = response.json()
-        assert job["status"] == "queued" and job["files"] == [
-            {"name": "leave.md", "chunks": None, "error": None, "status": "queued",
-             "action": None, "added": None, "removed": None, "seconds": None}]
-
-        # TestClient runs background tasks before returning, so the job is finished
-        job = client.get(f"/jobs/{job['id']}").json()
-        assert job["status"] == "done" and job["chunks"] > 0
-        [done] = job["files"]
-        assert done["status"] == "done" and done["action"] == "added"
-        assert done["added"] == job["chunks"] and done["removed"] == 0
-        assert client.get("/documents").json()["documents"] == [
-            {"source": "leave.md", "chunks": job["chunks"], "group": "everyone"}]
-
-        body = client.post("/chat", json={"message": "How much leave?"}).json()
-    assert body["sources"][0]["source"] == "leave.md"
-    assert body["citations"][0]["verified"] is True
-    assert (tmp_path / "uploads" / "northwind" / "leave.md").exists()  # the original is kept
-
-
-def test_unsupported_type_is_refused_and_nothing_is_saved(api_settings, tmp_path):
-    with make_client(api_settings, ["x"]) as client:
-        response = client.post("/documents", files=[
-            ("files", ("ok.md", HANDBOOK, "text/markdown")),
-            ("files", ("tool.exe", b"MZ", "application/octet-stream"))])
-    assert response.status_code == 415
-    assert response.json()["error"]["code"] == "unsupported_file_type"
-    assert not (tmp_path / "uploads").exists()  # the good file wasn't saved either
-
-
-@pytest.mark.parametrize(("name", "content", "status", "code"), [
-    ("big.md", b"x" * (1024 * 1024 + 1), 413, "file_too_large"),
-    ("empty.md", b"", 400, "empty_file"),
-])
-def test_size_limits(api_settings, name, content, status, code):
-    with make_client(api_settings, ["x"]) as client:
-        response = client.post("/documents", files=[("files", (name, content, "text/plain"))])
-    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
-
-
-def test_a_file_name_cannot_escape_the_upload_folder(api_settings, tmp_path):
-    with make_client(api_settings, ["x"]) as client:
-        response = client.post("/documents",
-                               files=[("files", ("../../evil.md", HANDBOOK, "text/markdown"))])
-    assert response.status_code == 202
-    assert response.json()["files"][0]["name"] == "evil.md"
-    assert (tmp_path / "uploads" / "northwind" / "evil.md").exists()  # the tenant's folder
-    assert not (tmp_path / "evil.md").exists()
-
-
-def test_a_file_that_cannot_be_read_fails_its_job(api_settings):
-    with make_client(api_settings, ["x"]) as client:
-        job = client.post("/documents",
-                          files=[("files", ("broken.pdf", b"not a pdf", "application/pdf"))])
-        job = client.get(f"/jobs/{job.json()['id']}").json()
-    assert job["status"] == "failed"
-    assert job["files"][0]["error"] == "Could not read or store this file."
-
-
-def test_unknown_job_is_404(api_settings):
-    with make_client(api_settings, ["x"]) as client:
-        response = client.get("/jobs/does-not-exist")
-    assert (response.status_code, response.json()["error"]["code"]) == (404, "job_not_found")
-
-
-# ---------------------------------------------------------------
 # API key
 # ---------------------------------------------------------------
 def test_api_key_protects_everything_but_health(api_settings):
@@ -308,18 +259,7 @@ def test_api_key_protects_everything_but_health(api_settings):
                            headers={"X-API-Key": "wrong"}).status_code == 401
         assert client.post("/chat", json={"message": "hi"},
                            headers={"X-API-Key": "s3cret"}).status_code == 200
-        assert client.get("/documents").status_code == 401
-
-
-def test_docs_example_body_has_no_filters(api_settings):
-    """
-    "Try it out" on /docs sends the schema's example body. It must be just a message:
-    example filters (a made-up file name) would filter out every chunk, and the answer
-    would always be "I don't know".
-    """
-    client = make_client(api_settings, ["unused"])
-    schema = client.get("/openapi.json").json()["components"]["schemas"]["ChatRequest"]
-    assert schema["examples"] == [{"message": "How many days of PTO?"}]
+        assert client.get("/me").status_code == 401
 
 
 # ---------------------------------------------------------------
@@ -333,27 +273,13 @@ def test_sources_carry_their_text_relevance_and_the_queries():
     assert response.queries == ["paid leave days", "PTO allowance"]
 
 
-def test_delete_documents_empties_the_knowledge_base(api_settings):
-    store = InMemoryVectorStore(DeterministicFakeEmbedding(size=32))
-    store.add_texts([LEAVE], metadatas=[{"source": "handbook.md"}])
-    with make_client(api_settings, ["x"], store=store) as client:
-        assert client.get("/documents").json()["total_chunks"] == 1
-        assert client.delete("/documents").status_code == 204
-        assert client.get("/documents").json() == {"documents": [], "total_chunks": 0}
-
-
-# ---------------------------------------------------------------
-# Section 8: conversations kept on the server
-# ---------------------------------------------------------------
-
-
 # ---------------------------------------------------------------
 # What the server offers, and what it logs
 # ---------------------------------------------------------------
 def test_these_are_all_the_endpoints():
     paths = {path for path in module_app.openapi()["paths"]}
     assert paths == {"/health", "/health/ready", "/auth/token", "/me", "/chat", "/chat/stream",
-                     "/documents", "/documents/{source}", "/jobs/{job_id}", "/images/{name}"}
+                     "/ingest"}
 
 
 @pytest.mark.parametrize(("log_content", "expected"), [
@@ -361,7 +287,8 @@ def test_these_are_all_the_endpoints():
 def test_an_answer_is_one_log_line_without_the_question(log_content, expected, caplog):
     graph = build_graph(FakeListChatModel(responses=["chat", "Hello!"]), leave_retriever())
     with caplog.at_level("INFO", logger="movinmind.answers"):
-        ChatService(graph, log_content=log_content).answer(ChatRequest(message="my secret plan"))
+        service = ChatService(graph, lambda user: Scope(WORKSPACE), log_content=log_content)
+        service.answer(ChatRequest(message="my secret plan"))
     (line,) = caplog.records
     assert (line.message, line.route, line.question) == ("answer", "chat", expected)
 

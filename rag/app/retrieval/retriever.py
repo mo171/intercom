@@ -1,40 +1,28 @@
+from langchain_core.callbacks import CallbackManagerForRetrieverRun
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_core.retrievers import BaseRetriever
-from langchain_core.vectorstores import VectorStore, VectorStoreRetriever
+from pydantic import ConfigDict
 
-from app.auth.access import SCOPE_KEYS
-from app.config import Settings
-from app.retrieval.filters import Filters, to_native_filter
-from app.retrieval.hybrid import HybridRetriever
+from app.store.scope import Scope
 
 
-def get_retriever(vector_store: VectorStore, top_k: int) -> VectorStoreRetriever:
-    """Plain similarity search: the `top_k` chunks closest to the question (Sections 1–3)."""
-    return vector_store.as_retriever(search_kwargs={"k": top_k})
+class ScopedRetriever(BaseRetriever):
+    """Searches one scope: retriever.invoke("question", scope=scope).
 
+    Without a scope it raises. A code path that forgets it fails, instead of searching
+    every workspace."""
 
-def make_retriever(vector_store: VectorStore, settings: Settings) -> HybridRetriever:
-    """Section 4's first stage: fetch `fetch_k` CANDIDATES (vector or hybrid search).
+    model_config = ConfigDict(arbitrary_types_allowed=True)
 
-    Fetching more than we need is deliberate: the reranker then picks the best `top_k`.
-    """
-    return HybridRetriever(vector_store=vector_store, k=settings.fetch_k,
-                           mode=settings.retrieval_mode,
-                           required=SCOPE_KEYS if settings.auth == "on" else ())
+    store: object  # a SourceStore (a Protocol, which pydantic can't check)
+    embeddings: Embeddings
+    k: int = 20
 
-
-def retrieve(
-    retriever: BaseRetriever, question: str, filters: Filters | None = None
-) -> list[Document]:
-    """Search, optionally only among chunks whose metadata matches `filters`.
-
-    The filter is translated into the database's own language, then passed to the
-    search for this one question (the retriever itself stays unchanged).
-    """
-    if isinstance(retriever, HybridRetriever):  # it translates the filter itself
-        return retriever.invoke(question, filters=filters)
-    if not filters:
-        return retriever.invoke(question)
-    if not isinstance(retriever, VectorStoreRetriever):
-        raise TypeError("Metadata filters need a vector store retriever")
-    return retriever.invoke(question, filter=to_native_filter(retriever.vectorstore, filters))
+    def _get_relevant_documents(
+        self, query: str, *, run_manager: CallbackManagerForRetrieverRun,
+        scope: Scope | None = None,
+    ) -> list[Document]:
+        if not isinstance(scope, Scope):
+            raise PermissionError("search refused: no scope")
+        return self.store.search(scope, query, self.embeddings.embed_query(query), self.k)

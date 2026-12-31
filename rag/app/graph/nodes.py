@@ -22,7 +22,6 @@ from app.generation.generator import (
 from app.graph.state import ChatState
 from app.retrieval.query_transform import standalone_question
 from app.retrieval.reranker import Reranker
-from app.retrieval.retriever import retrieve as retrieve_chunks
 
 
 def count(n: int, word: str) -> str:
@@ -64,9 +63,9 @@ def make_transform_node(llm: BaseChatModel):
 
 def make_retrieve_node(retriever: BaseRetriever):
     def retrieve(state: ChatState) -> dict:
-        """Search the documents (only the chunks the filters allow)."""
+        """Search the documents of the scope, and no others."""
         query = (state.get("queries") or [state["question"]])[0]
-        documents = retrieve_chunks(retriever, query, state.get("filters"))
+        documents = retriever.invoke(query, scope=state.get("scope"))
         return {"documents": documents, "attempts": state.get("attempts", 0) + 1,
                 "actions": [f'search documents: "{query}" → '
                             f"{count(len(documents), 'candidate')}"]}

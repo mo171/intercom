@@ -1,51 +1,28 @@
 """
-Access control: what ONE user may find. The rules, in one place.
+What one user may do and find. The rules, in one place.
 
-Every chunk is stored with two metadata keys (set at ingestion, never by the user):
-
-    tenant   "northwind"   the customer company it belongs to
-    group    "everyone"    who in that tenant may read it: everyone, or a group ("hr")
-
-Every search a user makes gets a filter added that they can't remove:
-
-    the user's own filter             {"content_type": ["table"]}
-    + their scope (access_filter)     {"tenant": "northwind", "group": ["everyone", "hr"]}
-    = what the vector store gets      all three keys must match
-
-The filter is applied INSIDE the database, before ranking: another tenant's chunks are
-never candidates, never reranked, never sent to the LLM. Filtering the results AFTER the
-search would leak (scores, counts) and lose answers (top_k filled with chunks then dropped).
-
-Fail closed: with AUTH=on the retriever refuses a search that has no tenant filter
-(HybridRetriever.required), so a code path that forgets the scope raises an error instead
-of searching every tenant.
+A user belongs to one workspace, and may read some of its groups. Every search takes that
+Scope, made here from who is signed in: a request has no field for it.
 """
 
-from app.auth.users import User
-from app.retrieval.filters import Filters
+from uuid import UUID
 
-SCOPE_KEYS = ("tenant", "group")  # set by the server only: a request may not send them
+from app.auth.users import User
+from app.store.scope import Scope
 
 
 class AccessDenied(Exception):
-    """The user may not do this (a member deleting documents, say)."""
+    """The user may not do this."""
 
 
-def access_filter(user: User) -> Filters:
-    return {"tenant": user.tenant, "group": user.can_read()}
+def scope_of(user: User) -> Scope:
+    try:
+        workspace_id = UUID(user.tenant)
+    except ValueError:
+        raise AccessDenied("this user belongs to no workspace") from None
+    return Scope(workspace_id, tuple(user.can_read()))
 
 
-def scoped(filters: Filters | None, user: User | None) -> Filters | None:
-    """The user's filters plus their scope. user=None: AUTH=off, nothing added."""
-    filters = dict(filters or {})
-    if user is None:
-        return filters or None
-    reserved = sorted(set(filters) & set(SCOPE_KEYS))
-    if reserved:  # never let a request widen (or even pick) its own scope
-        raise AccessDenied(f"filters may not set {', '.join(reserved)}: the server does")
-    return {**filters, **access_filter(user)}
-
-
-def require_admin(user: User | None) -> None:
-    if user is not None and not user.is_admin:
-        raise AccessDenied("only an admin of the tenant may do this")
+def require_admin(user: User) -> None:
+    if not user.is_admin:
+        raise AccessDenied("only an admin of the workspace may do this")

@@ -4,7 +4,7 @@ from typing import Annotated, Literal, TypedDict
 from langchain_core.documents import Document
 from langchain_core.messages import BaseMessage
 
-from app.retrieval.filters import Filters
+from app.store.scope import Scope
 
 
 class ChatState(TypedDict, total=False):
@@ -13,7 +13,7 @@ class ChatState(TypedDict, total=False):
     # ---- from the caller ----
     question: str
     history: list[BaseMessage]  # earlier turns of the conversation
-    filters: Filters  # search only matching chunks: the user's scope (tenant, groups)
+    scope: Scope  # what may be searched: a workspace, and groups inside it
 
     # ---- filled along the way ----
     guard: dict  # "guard_input": {"blocked": None or "injection"..., "reason", "by"}

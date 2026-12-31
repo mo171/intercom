@@ -5,26 +5,23 @@ Everything runs offline: fake embeddings, and a fake LLM that replies from a scr
 
 import json
 
-import pytest
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.vectorstores import InMemoryVectorStore
 
-from app.config import ROOT, Settings
-from app.graph.builder import build_graph, graph_from_store
+from app.config import ROOT
+from app.graph.builder import graph_from_settings
 from app.ingestion.contextual import add_headers, add_llm_context
 from app.ingestion.loaders import load_path
-from app.ingestion.pipeline import ingest
-from app.retrieval.hybrid import BM25, HybridRetriever, reciprocal_rank_fusion, tokenize
+from app.retrieval.keywords import BM25, reciprocal_rank_fusion, tokenize
 from app.retrieval.query_transform import standalone_question
 from app.retrieval.reranker import (
     LLMReranker,
     get_reranker,
     parse_scores,
 )
-from tests.fakes import ScriptedLLM
+from tests.fakes import FixedRetriever, ScriptedLLM, passages
 
 SAMPLE = ROOT / "data" / "sample"
 EMBEDDINGS = DeterministicFakeEmbedding(size=32)
@@ -32,14 +29,6 @@ EMBEDDINGS = DeterministicFakeEmbedding(size=32)
 
 def doc(text: str, source: str = "a.md", **meta) -> Document:
     return Document(page_content=text, metadata={"source": source, **meta})
-
-
-@pytest.fixture(scope="module")
-def sample_store() -> InMemoryVectorStore:
-    settings = Settings(_env_file=None, gemini_api_key="sk-test", image_descriptions="off")
-    store = InMemoryVectorStore(EMBEDDINGS)
-    ingest(SAMPLE, store, settings)
-    return store
 
 
 # ---------------------------------------------------------------
@@ -69,33 +58,6 @@ def test_rrf_rewards_chunks_found_by_both_searches():
     assert fused[0].metadata["fusion_score"] == round(1 / 62 + 1 / 61, 4)
 
 
-def test_hybrid_finds_an_exact_term(sample_store):
-    retriever = HybridRetriever(vector_store=sample_store, k=4, mode="hybrid")
-    found = retriever.invoke("Which office is at Torstraße 88?")
-    # Fake embeddings are random, so only BM25 can find it: RRF still puts it near the top.
-    assert any("Torstraße 88" in d.page_content for d in found[:2])
-
-
-def test_vector_mode_skips_keyword_search(sample_store):
-    found = HybridRetriever(vector_store=sample_store, k=4, mode="vector").invoke("Torstraße")
-    assert len(found) == 4
-    assert all("fusion_score" not in d.metadata for d in found)
-
-
-def test_hybrid_respects_metadata_filters(sample_store):
-    retriever = HybridRetriever(vector_store=sample_store, k=10)
-    found = retriever.invoke("leave days parking", filters={"source": "northwind_offices.csv"})
-    assert found and {d.metadata["source"] for d in found} == {"northwind_offices.csv"}
-
-
-def test_keyword_index_refreshes_after_ingest():
-    store = InMemoryVectorStore(EMBEDDINGS)
-    retriever = HybridRetriever(vector_store=store, k=3)
-    assert retriever.invoke("MFA") == []
-    store.add_documents([doc("MFA is mandatory for email.")])
-    assert "MFA" in retriever.invoke("MFA")[0].page_content  # rebuilt: the count changed
-
-
 # ---------------------------------------------------------------
 # Rerankers
 # ---------------------------------------------------------------
@@ -120,13 +82,7 @@ def test_parse_scores_accepts_common_formats():
 # ---------------------------------------------------------------
 # The full graph
 # ---------------------------------------------------------------
-def test_graph_has_the_new_steps():
-    store = InMemoryVectorStore(EMBEDDINGS)
-    graph = build_graph(FakeListChatModel(responses=["x"]), HybridRetriever(vector_store=store))
-    assert {"transform", "retrieve", "rerank"} <= set(graph.get_graph().nodes)
-
-
-def test_full_pipeline_transform_retrieve_rerank_generate(sample_store, settings):
+def test_full_pipeline_transform_retrieve_rerank_generate(settings):
     llm = FakeListChatModel(responses=[
         "documents",                           # route
         "How many days of paid leave?",        # transform: the follow-up, made standalone
@@ -135,7 +91,8 @@ def test_full_pipeline_transform_retrieve_rerank_generate(sample_store, settings
     ])
     settings = settings.model_copy(update={
         "reranker": "llm", "top_k": 2, "fetch_k": 5})
-    result = graph_from_store(sample_store, llm, settings).invoke(
+    found = FixedRetriever(documents=passages("a", "b", "c"))
+    result = graph_from_settings(found, llm, settings).invoke(
         {"question": "And how much of it is paid?", "history": [HumanMessage("Is there leave?")]})
     assert result["queries"] == ["How many days of paid leave?"]
     assert len(result["documents"]) == 2

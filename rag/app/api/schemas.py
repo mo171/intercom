@@ -14,6 +14,7 @@ other teams) depend on it, so add fields freely but rename or remove them with c
 """
 
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,37 +29,14 @@ class Message(BaseModel):
     content: str = Field(max_length=20_000)
 
 
-class Filters(BaseModel):
-    """Search only part of the knowledge base (Section 3). Empty = search everything."""
-
-    # Section 11: an unknown key is an error (422), not silently dropped. A client sending
-    # {"tenant": ...} learns at once that the server sets the scope, not the request.
-    model_config = ConfigDict(extra="forbid")
-
-    source: list[str] | None = Field(None, examples=[["northwind_employee_handbook.md"]])
-    file_type: list[str] | None = Field(None, examples=[["md"]])
-    # Section 10: only tables, only image descriptions, or only plain text
-    content_type: list[Literal["text", "table", "image"]] | None = Field(
-        None, examples=[["table"]])
-
-    def as_dict(self) -> dict:
-        """The neutral filter dict the graph understands (app/retrieval/filters.py)."""
-        return {key: value for key, value in self.model_dump().items() if value}
-
-
 class ChatRequest(BaseModel):
     """One question, with the conversation so far: the server remembers nothing."""
 
-    # The body /docs pre-fills under "Try it out". Without it, Swagger builds one from
-    # every field's example, filters included, and those filters match nothing:
-    # every question would come back "I don't know".
-    model_config = ConfigDict(
-        json_schema_extra={"examples": [{"message": "How many days of PTO?"}]}
-    )
+    # An unknown field is an error, not ignored: {"workspace_id": ...} chooses nothing here
+    model_config = ConfigDict(extra="forbid")
 
     message: str = Field(min_length=1, max_length=4_000, examples=["How many days of PTO?"])
     history: list[Message] = Field(default_factory=list, max_length=50)
-    filters: Filters | None = None
 
 
 class CitationOut(BaseModel):
@@ -81,8 +59,6 @@ class SourceOut(BaseModel):
     relevance: float | None = Field(None, description="The reranker's score, if it ran")
     content_type: Literal["text", "table", "image"] = Field(
         "text", description="Section 10: a passage of text, a table, or an image's description")
-    image: str | None = Field(None, description="Images: the file name. Fetch the picture "
-                                                "from GET /images/{image}")
     suspicious: str | None = Field(None, description="Section 14: why the ingestion scan "
                                    "flagged this passage (instructions aimed at an AI)")
 
@@ -129,40 +105,22 @@ class ChatResponse(BaseModel):
     request_id: str | None = Field(None, description="This answer's id, also in the logs")
 
 
-JobStatus = Literal["queued", "running", "done", "failed"]
+# ---------------------------------------------------------------
+# POST /ingest
+# ---------------------------------------------------------------
+class IngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # {"workspace_id": ...} is an error, not ignored
+
+    source_id: UUID
 
 
-class FileResult(BaseModel):
-    name: str
-    chunks: int | None = None  # set once the file is ingested
-    error: str | None = None
-    status: JobStatus = "queued"
-    action: Literal["added", "updated", "unchanged"] | None = Field(
-        None, description="added · updated (new chunks stored, stale ones deleted) · "
-                          "unchanged (same bytes and settings: skipped, no model call)")
-    added: int | None = Field(None, description="Chunks embedded and stored this time")
-    removed: int | None = Field(None, description="Old chunks deleted")
-    seconds: float | None = None
-
-
-class Job(BaseModel):
-    """An ingestion job: upload returns at once, then the client polls GET /jobs/{id}."""
-
-    id: str
-    status: JobStatus
-    files: list[FileResult]
-    chunks: int = Field(0, description="Chunks stored so far, all files together")
-
-
-class DocumentInfo(BaseModel):
-    source: str
-    chunks: int
-    group: str | None = Field(None, description="Section 11: who in the tenant may read it")
-
-
-class DocumentList(BaseModel):
-    documents: list[DocumentInfo]
-    total_chunks: int
+class IngestResult(BaseModel):
+    status: Literal["ready", "failed", "replaced"] = Field(
+        description="replaced: a newer run or a delete won, so this one saved nothing")
+    chunks: int = 0
+    embedded: int = Field(0, description="Passages that were new: the rest kept their vectors")
+    error: str | None = Field(None, description="Why it failed, in words for the owner")
+    retry: bool = Field(False, description="True: the same request may work later")
 
 
 # ---------------------------------------------------------------
@@ -197,7 +155,7 @@ class Health(BaseModel):
 
 class Readiness(BaseModel):
     status: Literal["ready", "not ready"]
-    checks: dict[str, str] = Field(examples=[{"vector_store": "ok"}])
+    checks: dict[str, str] = Field(examples=[{"database": "ok"}])
 
 
 # ---------------------------------------------------------------

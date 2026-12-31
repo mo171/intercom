@@ -2,65 +2,53 @@
 Services: what the API does, with no HTTP in sight.
 
     routes  ──►  services  ──►  providers
-    (HTTP)       (the work)     (Gemini, the vector store)
+    (HTTP)       (the work)     (Gemini, the database, the bucket)
 
 A route is handed its service (deps.py), and a service is handed its providers
-(build_services). So the tests run the whole API on a fake model and an in-memory store.
+(assemble). So the tests run the whole API on a fake model and an in-memory store.
 
 Every method that reads or changes data takes the USER (None = AUTH=off). What a user may
 see is decided in one place: app/auth/access.py.
 """
 
 import logging
-import uuid
-from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import asdict, dataclass
+from uuid import UUID
 
-from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.vectorstores import VectorStore
 
 from app.api.errors import ApiError
 from app.api.schemas import (
     ChatRequest,
     ChatResponse,
     CitationOut,
-    DocumentInfo,
-    DocumentList,
-    Job,
+    IngestResult,
     SourceOut,
     StepOut,
     UsageOut,
     UserOut,
 )
-from app.auth import User, UserStore, access_filter, require_admin, scoped
-from app.config import ROOT, Settings
+from app.auth import User, UserStore, require_admin, scope_of
+from app.config import Settings
 from app.generation.streaming import stream_graph
-from app.graph.builder import graph_from_store
+from app.graph.builder import graph_from_settings
 from app.guardrails import OutputGuard
-from app.ingestion.index import DocumentIndex, delete_file
-from app.ingestion.loaders import SUPPORTED
+from app.ingestion.indexer import Indexer, SourceNotFound
 from app.ingestion.metadata import source_label
-from app.ingestion.pipeline import image_folder
+from app.ingestion.pipeline import index_version, model_version
 from app.observability import logs, new_request_id
 from app.providers.embeddings import get_embeddings
 from app.providers.llm import get_llm
-from app.providers.vectorstore import (
-    clear_vector_store,
-    count_chunks,
-    delete_chunks,
-    get_vector_store,
-    stored_metadatas,
-)
-from app.retrieval.filters import python_filter
+from app.retrieval.retriever import ScopedRetriever
+from app.store import Scope, SourceStore
+from app.store.files import BucketFiles, Files
+from app.store.postgres import PostgresStore, make_pool
 from app.usage import Price, Usage, UsageTracker, price_table
-from app.workers import Ingestor, MemoryJobStore
 
 log = logging.getLogger("movinmind.answers")
-MISSING_KEY = "GEMINI_API_KEY is not set: copy .env.example to .env and add your key."
 
 
 # ---------------------------------------------------------------
@@ -69,8 +57,10 @@ MISSING_KEY = "GEMINI_API_KEY is not set: copy .env.example to .env and add your
 class ChatService:
     """Answer one message: all at once (answer) or piece by piece (stream)."""
 
-    def __init__(self, graph, *, preview: Callable[[str], str] | None = None,
+    def __init__(self, graph, scope: Callable[[User | None], Scope], *,
+                 preview: Callable[[str], str] | None = None,
                  prices: dict[str, Price] | None = None, log_content: bool = False):
+        self.scope = scope  # who is asking → what may be searched
         self.graph = graph  # built once at startup, shared by every request
         self.preview = preview  # the output guard, on the text while it streams
         self.prices, self.log_content = prices, log_content
@@ -79,10 +69,7 @@ class ChatService:
         roles = {"user": HumanMessage, "assistant": AIMessage}
         state = {"question": request.message,
                  "history": [roles[m.role](m.content) for m in request.history]}
-        # The request's filters + the user's scope (tenant, groups). AUTH=off: as they are.
-        filters = scoped(request.filters.as_dict() if request.filters else None, user)
-        if filters:
-            state["filters"] = filters
+        state["scope"] = self.scope(user)
         return state
 
     @staticmethod
@@ -98,7 +85,7 @@ class ChatService:
                 page=page + 1 if isinstance(page, int) else None, text=doc.page_content,
                 relevance=float(score) if score is not None else None,
                 content_type=meta.get("content_type", "text"),
-                image=meta.get("image"), suspicious=meta.get("suspicious")))
+                suspicious=meta.get("suspicious")))
         return ChatResponse(
             answer=result.get("answer", ""),
             route=result.get("route", "documents"),
@@ -174,113 +161,20 @@ def usage_out(usage: Usage) -> UsageOut:
 
 
 # ---------------------------------------------------------------
-# Documents
+# Indexing
 # ---------------------------------------------------------------
-class DocumentService:
-    """Accept uploads, index them after the response, and report progress."""
+class IngestService:
+    def __init__(self, indexer: Indexer, scope: Callable[[User | None], Scope]):
+        self.indexer, self.scope = indexer, scope
 
-    def __init__(self, vector_store: VectorStore, settings: Settings,
-                 llm: BaseChatModel | None = None, *, index: DocumentIndex | None = None,
-                 jobs: MemoryJobStore | None = None):
-        self.vector_store, self.settings = vector_store, settings
-        self.upload_dir = ROOT / settings.upload_dir
-        self.max_bytes = settings.max_upload_mb * 1024 * 1024
-        self.index = index or DocumentIndex.from_settings(settings)
-        self.jobs = jobs or MemoryJobStore()
-        self.ingestor = Ingestor(vector_store, settings, self.jobs, self.index, llm)
-
-    def check(self, filename: str | None, size: int) -> str:
-        """Validate one upload; return the safe file name to store it under."""
-        # Path(...).name drops any folders: "../../app/config.py" becomes "config.py",
-        # so an upload can never be written outside upload_dir.
-        name = Path(filename or "").name
-        if not name:
-            raise ApiError(400, "missing_file_name", "Every uploaded file needs a name.")
-        if Path(name).suffix.lower() not in SUPPORTED:
-            raise ApiError(415, "unsupported_file_type",
-                           f"{name}: supported types are {', '.join(sorted(SUPPORTED))}.")
-        if size == 0:
-            raise ApiError(400, "empty_file", f"{name} is empty.")
-        if size > self.max_bytes:
-            raise ApiError(413, "file_too_large",
-                           f"{name} is over the {self.settings.max_upload_mb} MB limit.")
-        return name
-
-    def tenant(self, user: User | None) -> str:
-        return user.tenant if user else self.settings.default_tenant
-
-    def check_upload(self, user: User | None, group: str) -> None:
-        """Only a tenant's admins add documents, to a group they belong to."""
-        require_admin(user)
-        if user is not None and group not in user.can_read():
-            raise ApiError(403, "forbidden", f"You are not in the group {group!r}: you "
-                                             "could upload to it, but never read it back.")
-
-    def save(self, name: str, content: bytes, user: User | None = None) -> Path:
-        folder = self.upload_dir / self.tenant(user)
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / name
-        path.write_bytes(content)  # same name again = replace (and re-ingest) the file
-        return path
-
-    def create_job(self, names: list[str], user: User | None = None) -> Job:
-        return self.jobs.create(uuid.uuid4().hex, names, self.tenant(user))
-
-    def enqueue(self, job: Job, paths: list[Path], group: str, user: User | None,
-                background) -> None:
-        """Index the files one after the other, once the response has been sent."""
-        for n, path in enumerate(paths):
-            background.add_task(self.ingestor.run_file, job.id, n, path, self.tenant(user),
-                                group)
-
-    def delete_document(self, source: str, user: User | None = None) -> int:
-        """One file's chunks out of the knowledge base (admins only)."""
-        require_admin(user)
-        tenant = self.tenant(user)
-        if self.index.get(tenant, source) is None and not any(
-                d.source == source for d in self.list_documents(user).documents):
-            raise ApiError(404, "document_not_found", f"No document named {source}.")
-        return delete_file(source, self.vector_store, self.index, tenant)
-
-    def get_job(self, job_id: str, user: User | None = None) -> Job:
-        found = self.jobs.get(job_id)
-        if found is None or found[1] != self.tenant(user):  # another tenant's: not found
-            raise ApiError(404, "job_not_found", f"No ingestion job with id {job_id}.")
-        return found[0]
-
-    def list_documents(self, user: User | None = None) -> DocumentList:
-        """The files this user can search (AUTH=off: all of them), with their group."""
-        metadatas = stored_metadatas(self.vector_store)
+    def index(self, source_id: UUID, user: User | None = None) -> IngestResult:
         if user is not None:
-            visible = python_filter(access_filter(user))
-            metadatas = [m for m in metadatas if visible(Document(page_content="", metadata=m))]
-        counts = Counter((m.get("source", "unknown"), m.get("group")) for m in metadatas)
-        return DocumentList(
-            documents=[DocumentInfo(source=s, chunks=n, group=g)
-                       for (s, g), n in sorted(counts.items(), key=lambda kv: str(kv[0]))],
-            total_chunks=sum(counts.values()))
-
-    def count(self) -> int:
-        return count_chunks(self.vector_store)
-
-    def clear(self, user: User | None = None) -> None:
-        """Delete every chunk (AUTH=on: every chunk OF THE TENANT, admins only)."""
-        if user is None:
-            clear_vector_store(self.vector_store)
-            for record in self.index.records():
-                self.index.remove(record.tenant, record.source)
-        else:
             require_admin(user)
-            delete_chunks(self.vector_store, {"tenant": user.tenant})
-            self.index.remove(user.tenant)
-
-    def image_path(self, name: str, user: User | None = None) -> Path:
-        """A picture taken from a document at ingestion, only from the user's tenant."""
-        image_dir = image_folder(self.settings, self.tenant(user)).resolve()
-        path = (image_dir / Path(name).name).resolve()  # .name: never outside image_dir
-        if path.suffix.lower() != ".png" or not path.is_file() or path.parent != image_dir:
-            raise ApiError(404, "image_not_found", f"No image named {name}.")
-        return path
+        try:
+            result = self.indexer.index(self.scope(user).workspace_id, source_id)
+        except SourceNotFound:
+            raise ApiError(404, "source_not_found", f"No source {source_id}.") from None
+        return IngestResult(**asdict(result))
 
 
 # ---------------------------------------------------------------
@@ -290,30 +184,58 @@ class DocumentService:
 class Services:
     settings: Settings
     chat: ChatService
-    documents: DocumentService
+    ingest: IngestService
+    store: SourceStore
     users: UserStore | None = None  # AUTH=on only
 
 
-def build_services(settings: Settings, llm: BaseChatModel | None = None,
-                   vector_store: VectorStore | None = None,
-                   users: UserStore | None = None) -> Services:
-    """Create the providers (unless given: tests pass fakes), then the services."""
-    if llm is None and settings.gemini_api_key is None:
-        # Fail at startup with a clear message, not at the first question with a traceback
-        raise RuntimeError(MISSING_KEY)
-    llm = llm or get_llm(settings)
-    if vector_store is None:
-        vector_store = get_vector_store(settings, get_embeddings(settings))
+def make_scope(settings: Settings) -> Callable[[User | None], Scope]:
+    """Who is asking → what may be searched. AUTH=off: the development workspace."""
+    def scope(user: User | None) -> Scope:
+        if user is not None:
+            return scope_of(user)
+        try:
+            return Scope(UUID(settings.dev_workspace_id))
+        except ValueError:
+            raise ApiError(500, "no_workspace", "AUTH=off needs DEV_WORKSPACE_ID.") from None
+
+    return scope
+
+
+def missing_settings(settings: Settings) -> list[str]:
+    """What this server can't work without. All of it is named at once."""
+    needed = {"GEMINI_API_KEY": settings.gemini_api_key, "DATABASE_URL": settings.database_url,
+              "AWS_ENDPOINT_URL_S3": settings.aws_endpoint_url_s3,
+              "AWS_ACCESS_KEY_ID": settings.aws_access_key_id,
+              "AWS_SECRET_ACCESS_KEY": settings.aws_secret_access_key.get_secret_value()}
+    return [name for name, value in needed.items() if not value]
+
+
+def build_services(settings: Settings) -> Services:
+    """The real ones. Fails at startup with a clear message, not at the first question."""
+    if missing := missing_settings(settings):
+        raise RuntimeError(f"not set: {', '.join(missing)}. See .env.example.")
+    pool = make_pool(settings.database_url.get_secret_value())
+    store = PostgresStore(pool, model=model_version(settings), version=index_version(settings))
+    return assemble(settings, get_llm(settings), get_embeddings(settings), store,
+                    BucketFiles.from_settings(settings))
+
+
+def assemble(settings: Settings, llm: BaseChatModel, embeddings: Embeddings,
+             store: SourceStore, files: Files, users: UserStore | None = None) -> Services:
+    """The services around these providers. The tests pass fakes."""
     if users is None and settings.auth == "on":
         users = UserStore.from_settings(settings)
+    scope = make_scope(settings)
+    retriever = ScopedRetriever(store=store, embeddings=embeddings, k=settings.fetch_k)
     preview = OutputGuard.from_settings(settings).preview if settings.output_guard else None
     return Services(
         settings=settings,
-        chat=ChatService(graph_from_store(vector_store, llm, settings),
-                         preview=preview,
+        chat=ChatService(graph_from_settings(retriever, llm, settings), scope, preview=preview,
                          prices=price_table(settings.model_prices),
                          log_content=settings.log_content),
-        documents=DocumentService(vector_store, settings, llm),
+        ingest=IngestService(Indexer(store, files, embeddings, settings, llm), scope),
+        store=store,
         users=users,
     )
 
@@ -321,7 +243,7 @@ def build_services(settings: Settings, llm: BaseChatModel | None = None,
 def user_out(user: User | None, settings: Settings) -> UserOut:
     """GET /me. AUTH=off: one local user who may do everything."""
     if user is None:
-        return UserOut(id="local", tenant=settings.default_tenant, name="local", role="admin",
+        return UserOut(id="local", tenant=settings.dev_workspace_id, name="local", role="admin",
                        groups=["everyone"])
     return UserOut(id=user.id, tenant=user.tenant, name=user.name, role=user.role,
                    groups=user.can_read())

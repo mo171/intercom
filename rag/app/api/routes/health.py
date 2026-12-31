@@ -1,6 +1,6 @@
 """
 GET /health         "is the process alive?"   always 200, checks nothing else
-GET /health/ready   "can it serve requests?"  200 ready, or 503 if the vector store fails
+GET /health/ready   "can it serve requests?"  200 ready, or 503 if the database fails
 
 Two questions, two endpoints. A container platform (Docker, Kubernetes) restarts a
 server whose /health fails, and stops sending traffic to one whose /health/ready fails.
@@ -12,7 +12,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app import __version__
-from app.api.deps import DocumentServiceDep, ServicesDep
+from app.api.deps import ServicesDep
 from app.api.schemas import Health, Readiness
 
 router = APIRouter(prefix="/health", tags=["health"])
@@ -25,14 +25,14 @@ def health(services: ServicesDep) -> Health:
 
 
 @router.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
-def ready(service: DocumentServiceDep):
+def ready(services: ServicesDep):
     # (A missing Gemini key is caught earlier: the server refuses to start without one.)
     checks = {}
     try:
-        service.count()  # cheap: counts chunks without reading them
-        checks["vector_store"] = "ok"
+        services.store.ping()
+        checks["database"] = "ok"
     except Exception as exc:
-        checks["vector_store"] = f"error: {type(exc).__name__}"
+        checks["database"] = f"error: {type(exc).__name__}"
     ok = all(value == "ok" for value in checks.values())
     body = Readiness(status="ready" if ok else "not ready", checks=checks)
     return body if ok else JSONResponse(body.model_dump(), status_code=503)

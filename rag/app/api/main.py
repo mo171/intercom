@@ -5,11 +5,11 @@ The FastAPI app: MovinMind as an HTTP service.
 
 create_app() puts the pieces together:
 
-    lifespan      build the services once at startup (graph, vector store, model client)
+    lifespan      build the services once at startup (graph, database, model client)
     middleware    give every request an id (X-Request-ID) and a log line
     errors        every failure → one JSON shape (errors.py)
     routes        /health (open) · /auth/token (an API key → a token)
-                  · /chat, /documents, /jobs, /me (signed in)
+                  · /chat, /ingest, /me (signed in)
 """
 
 import logging
@@ -22,7 +22,7 @@ from fastapi import Depends, FastAPI, Request
 from app import __version__
 from app.api.deps import current_user
 from app.api.errors import add_error_handlers
-from app.api.routes import auth, chat, documents, health
+from app.api.routes import auth, chat, health, ingest
 from app.api.services import Services, build_services
 from app.config import get_settings
 from app.observability import logs, setup_logging
@@ -43,6 +43,9 @@ def create_app(services: Services | None = None) -> FastAPI:
         else:
             app.state.services = services
         yield
+        close = getattr(app.state.services.store, "close", None)
+        if close is not None:
+            close()  # the database connections
 
     app = FastAPI(
         title="MovinMind API",
@@ -75,7 +78,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     app.include_router(auth.router)  # checks the API key itself, to hand out tokens
     protected = [Depends(current_user)]  # signed in (AUTH=off: API_KEY)
     app.include_router(chat.router, dependencies=protected)
-    app.include_router(documents.router, dependencies=protected)
+    app.include_router(ingest.router, dependencies=protected)
     return app
 
 

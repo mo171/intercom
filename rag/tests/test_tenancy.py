@@ -1,26 +1,20 @@
-"""Section 11: users, tenants and access control.
-
-The rule under test: a user finds ONLY their own tenant's chunks, in groups they belong
-to, and only their own jobs and images. Each test tries to break it.
-Offline: fake embeddings, a rule-based fake LLM, in-memory stores.
-"""
+"""Who may find what. The rule under test: a user finds only their own workspace's passages, in
+groups they belong to. Each test tries to break it. tests/test_store.py checks the same rule
+inside the database."""
 
 import time
-from pathlib import Path
+from uuid import UUID, uuid4
 
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from langchain_core.documents import Document
-from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langchain_core.vectorstores import InMemoryVectorStore
 from pydantic import SecretStr, ValidationError
 
 from app.api.main import create_app
-from app.api.services import build_services
+from app.api.services import assemble
 from app.auth import (
     AccessDenied,
     InvalidToken,
@@ -28,15 +22,16 @@ from app.auth import (
     UserStore,
     issue_token,
     read_token,
-    scoped,
+    scope_of,
 )
 from app.config import Settings
-from app.ingestion.pipeline import chunk_id, ingest
-from app.providers.vectorstore import delete_chunks
-from app.retrieval.retriever import make_retriever
+from app.graph.builder import build_graph
+from app.store import Scope
+from app.store.files import StoredFile
+from app.store.memory import MemoryStore
+from tests.fakes import KeywordEmbeddings, retriever_for
 
 SECRET = "a-test-secret-that-is-long-enough-0123456789"
-EMBEDDINGS = DeterministicFakeEmbedding(size=32)
 LEAVE = "# Leave\n\n## Annual leave\n\nEvery full-time employee receives {days} days of leave.\n"
 BANDS = "# Salary bands\n\n## Bands\n\nBand B3 pays between 94,000 and 130,000 USD a year.\n"
 ANSWER = '{"answerable": true, "answer": "Here is what I found.", "citations": []}'
@@ -111,98 +106,72 @@ def test_auth_on_needs_a_long_secret():
 # ---------------------------------------------------------------
 # What: the scope
 # ---------------------------------------------------------------
-BOB = User("northwind:bob", "northwind", "bob", "member")
-CAROL = User("bramblewood:carol", "bramblewood", "carol", "admin")
+NORTH, BRAMBLE = str(uuid4()), str(uuid4())
 
 
-def test_the_scope_is_added_and_cannot_be_chosen_by_the_request():
-    assert scoped({"content_type": ["table"]}, BOB) == {
-        "content_type": ["table"], "tenant": "northwind", "group": ["everyone"]}
-    assert scoped(None, None) is None and scoped({"source": "a"}, None) == {"source": "a"}
-    for sneaky in [{"tenant": "bramblewood"}, {"group": ["hr"]}]:
-        with pytest.raises(AccessDenied):
-            scoped(sneaky, BOB)
+def test_the_scope_comes_from_the_user():
+    alice = User(f"{NORTH}:alice", NORTH, "alice", "admin", ("hr",))
+    assert scope_of(alice) == Scope(UUID(NORTH), ("everyone", "hr"))
+    with pytest.raises(AccessDenied):
+        scope_of(User("northwind:bob", "northwind", "bob"))  # not a workspace id
 
 
-# ---------------------------------------------------------------
-# Where: ingestion and the vector store
-# ---------------------------------------------------------------
-def write(folder: Path, name: str, text: str) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / name).write_text(text, encoding="utf-8")
-    return folder
+def test_there_is_no_scope_without_a_workspace():
+    for bad in (None, "", NORTH, 1):
+        with pytest.raises(TypeError):
+            Scope(bad)
+    with pytest.raises(ValueError):
+        Scope(UUID(NORTH), ())
 
 
-@pytest.fixture
-def tenants(settings, tmp_path) -> InMemoryVectorStore:
-    """Two companies with a file of the SAME name, plus an HR-only file at Northwind."""
-    store = InMemoryVectorStore(EMBEDDINGS)
-    ingest(write(tmp_path / "nw", "handbook.md", LEAVE.format(days=24)), store, settings,
-           tenant="northwind")
-    ingest(write(tmp_path / "hr", "bands.md", BANDS), store, settings,
-           tenant="northwind", group="hr")
-    ingest(write(tmp_path / "bw", "handbook.md", LEAVE.format(days=30)), store, settings,
-           tenant="bramblewood")
-    return store
+@pytest.mark.parametrize("scope", [None, NORTH, {"tenant": NORTH}])
+def test_a_search_without_a_scope_is_refused(scope):
+    with pytest.raises(PermissionError):
+        retriever_for(MemoryStore()).invoke("leave", scope=scope)
+    with pytest.raises(PermissionError):
+        retriever_for(MemoryStore()).invoke("leave")
 
 
-def stored(store) -> list[dict]:
-    return [r["metadata"] for r in store.store.values()]
-
-
-def test_every_chunk_is_stamped_and_same_named_files_do_not_overwrite(tenants):
-    assert sorted((m["tenant"], m["group"], m["source"]) for m in stored(tenants)) == [
-        ("bramblewood", "everyone", "handbook.md"), ("northwind", "everyone", "handbook.md"),
-        ("northwind", "hr", "bands.md")]
-    same = Document("x", metadata={"source": "handbook.md", "tenant": "northwind"})
-    other = Document("x", metadata={"source": "handbook.md", "tenant": "bramblewood"})
-    assert chunk_id(same) != chunk_id(other)
-
-
-def test_search_with_auth_on_fails_closed_without_a_scope(settings, tenants):
-    retriever = make_retriever(tenants, settings.model_copy(update={"auth": "on"}))
-    with pytest.raises(PermissionError, match="tenant"):
-        retriever.invoke("leave")
-    found = retriever.invoke("leave", filters=scoped(None, BOB))
-    assert found and {d.metadata["tenant"] for d in found} == {"northwind"}
-    assert {d.metadata["group"] for d in found} == {"everyone"}  # bob is not in hr
-
-
-@pytest.mark.parametrize("mode", ["vector", "hybrid"])
-def test_both_searches_keep_to_the_scope(settings, tenants, mode):
-    retriever = make_retriever(tenants, settings.model_copy(update={"retrieval_mode": mode}))
-    for user, sources in [(CAROL, {("bramblewood", "handbook.md")}),
-                          (User("northwind:alice", "northwind", "alice", "admin", ("hr",)),
-                           {("northwind", "handbook.md"), ("northwind", "bands.md")})]:
-        found = retriever.invoke("salary bands leave", filters=scoped(None, user))
-        assert {(d.metadata["tenant"], d.metadata["source"]) for d in found} == sources
-
-
-def test_deleting_one_tenant_leaves_the_others(tenants):
-    delete_chunks(tenants, {"tenant": "northwind"})
-    assert {m["tenant"] for m in stored(tenants)} == {"bramblewood"}
+def test_the_graph_cannot_search_without_a_scope_either():
+    graph = build_graph(RuleLLM(), retriever_for(MemoryStore()))
+    with pytest.raises(PermissionError):
+        graph.invoke({"question": "How much leave?"})
 
 
 # ---------------------------------------------------------------
 # The API, end to end
 # ---------------------------------------------------------------
 @pytest.fixture
-def api(settings, tenants, tmp_path):
-    """An AUTH=on server with alice (northwind admin, hr), bob (northwind member) and
-    carol (bramblewood admin). Yields (client, {name: api key}, services)."""
-    on = settings.model_copy(update={
-        "auth": "on", "jwt_secret": SecretStr(SECRET), "reranker": "none",
-        "retrieval_mode": "vector", "top_k": 10,
-        "upload_dir": str(tmp_path / "uploads"), "image_dir": str(tmp_path / "images")})
-    users = UserStore.in_memory()
-    keys = {}
-    for tenant, name, role, groups in [("northwind", "alice", "admin", ["hr"]),
-                                       ("northwind", "bob", "member", []),
-                                       ("bramblewood", "carol", "admin", [])]:
+def api(settings, tmp_path):
+    """An AUTH=on server with alice (Northwind admin, hr), bob (Northwind member) and carol
+    (Bramblewood admin). Both companies have a file of the SAME name. Yields (client, {name:
+    api key}, store, {source name: id})."""
+    on = settings.model_copy(update={"auth": "on", "jwt_secret": SecretStr(SECRET),
+                                     "reranker": "none", "top_k": 10, "dev_workspace_id": ""})
+    users, keys, store, ids, disk = UserStore.in_memory(), {}, MemoryStore(), {}, {}
+
+    class Disk:
+        def read(self, key, max_bytes):
+            return StoredFile(disk[key], None)
+
+    services = assemble(on, RuleLLM(), KeywordEmbeddings(), store, Disk(), users)
+    for tenant, name, role, groups in [(NORTH, "alice", "admin", ["hr"]),
+                                       (NORTH, "bob", "member", []),
+                                       (BRAMBLE, "carol", "admin", [])]:
         keys[name] = users.new_key(users.add(tenant, name, role, groups).id)
-    services = build_services(on, llm=RuleLLM(), vector_store=tenants, users=users)
     with TestClient(create_app(services), raise_server_exceptions=False) as client:
-        yield client, keys, services
+        for who, name, text, group in [
+                ("alice", "north", LEAVE.format(days=24), "everyone"),
+                ("alice", "bands", BANDS, "hr"),
+                ("carol", "bramble", LEAVE.format(days=30), "everyone")]:
+            disk[f"{name}.md"] = text.encode()
+            workspace = UUID(BRAMBLE if who == "carol" else NORTH)
+            ids[name] = store.add_source(workspace, "handbook.md", group=group,
+                                         storage_key=f"{name}.md")
+            response = client.post("/ingest", headers={"X-API-Key": keys[who]},
+                                   json={"source_id": str(ids[name])})
+            assert response.json()["status"] == "ready", response.text
+        yield client, keys, store, ids
 
 
 def key(keys: dict, name: str) -> dict:
@@ -216,25 +185,27 @@ def sources(client, headers, message="leave and salary bands", **body) -> set[st
 
 
 def test_nothing_without_signing_in(api):
-    client, _, _ = api
+    client, _, _, ids = api
     assert client.get("/health").json()["auth"] == "on"  # open: tells clients to sign in
-    for method, path in [("GET", "/documents"), ("POST", "/chat"), ("GET", "/me")]:
-        response = client.request(method, path, json={"message": "hi"})
+    for method, path, body in [("POST", "/chat", {"message": "hi"}), ("GET", "/me", None),
+                               ("POST", "/chat/stream", {"message": "hi"}),
+                               ("POST", "/ingest", {"source_id": str(ids["north"])})]:
+        response = client.request(method, path, json=body)
         assert response.status_code == 401, path
         assert response.json()["error"]["code"] == "not_authenticated"
-    response = client.get("/documents", headers={"X-API-Key": "dm_not-a-real-key"})
+    response = client.get("/me", headers={"X-API-Key": "dm_not-a-real-key"})
     assert response.json()["error"]["code"] == "invalid_api_key"
 
 
 def test_a_key_buys_a_token_and_the_token_says_who(api):
-    client, keys, _ = api
+    client, keys, _, _ = api
     response = client.post("/auth/token", headers=key(keys, "alice"))
     body = response.json()
     assert response.status_code == 200 and body["token_type"] == "bearer"
-    assert body["user"] == {"id": "northwind:alice", "tenant": "northwind", "name": "alice",
+    assert body["user"] == {"id": f"{NORTH}:alice", "tenant": NORTH, "name": "alice",
                             "role": "admin", "groups": ["everyone", "hr"]}
     bearer = {"Authorization": f"Bearer {body['access_token']}"}
-    assert client.get("/me", headers=bearer).json()["id"] == "northwind:alice"
+    assert client.get("/me", headers=bearer).json()["id"] == f"{NORTH}:alice"
 
     tampered = {"Authorization": f"Bearer {body['access_token'][:-3]}abc"}
     response = client.get("/me", headers=tampered)
@@ -242,8 +213,8 @@ def test_a_key_buys_a_token_and_the_token_says_who(api):
     assert client.post("/auth/token").status_code == 401
 
 
-def test_each_user_finds_only_their_tenant_and_groups(api):
-    client, keys, _ = api
+def test_each_user_finds_only_their_workspace_and_groups(api):
+    client, keys, _, _ = api
     alice, bob, carol = (key(keys, n) for n in ("alice", "bob", "carol"))
     assert sources(client, alice) == {
         "Every full-time employee receives 24 days of leave.",
@@ -252,52 +223,31 @@ def test_each_user_finds_only_their_tenant_and_groups(api):
     assert sources(client, carol) == {"Every full-time employee receives 30 days of leave."}
 
 
-def test_a_request_cannot_widen_its_own_scope(api):
-    client, keys, _ = api
-    response = client.post("/chat", headers=key(keys, "bob"), json={
-        "message": "bands", "filters": {"tenant": ["bramblewood"]}})
-    assert response.status_code == 422  # not even a field of Filters
-    # and the service refuses it too, should a client get past the schema:
-    with pytest.raises(AccessDenied):
-        scoped({"group": ["hr"]}, BOB)
-
-
 def test_streaming_keeps_to_the_scope_too(api):
-    client, keys, _ = api
+    client, keys, _, _ = api
     response = client.post("/chat/stream", headers=key(keys, "carol"),
                            json={"message": "leave"})
-    done = [line for line in response.text.splitlines() if "30 days" in line]
-    assert response.status_code == 200 and done and "24 days" not in response.text
+    assert response.status_code == 200
+    assert "30 days" in response.text and "24 days" not in response.text
 
 
-def test_documents_jobs_and_clearing_stay_in_the_tenant(api):
-    client, keys, services = api
-    alice, bob, carol = (key(keys, n) for n in ("alice", "bob", "carol"))
-    listed = client.get("/documents", headers=bob).json()["documents"]
-    assert [(d["source"], d["group"]) for d in listed] == [("handbook.md", "everyone")]
-    assert {d["group"] for d in client.get("/documents", headers=alice).json()["documents"]} \
-        == {"everyone", "hr"}
-
-    upload = {"files": [("files", ("new.md", b"# New\n\nA new policy.\n"))]}
-    assert client.post("/documents", headers=bob, **upload).status_code == 403  # a member
-    response = client.post("/documents", headers=carol, data={"group": "hr"}, **upload)
-    assert response.status_code == 403  # carol is not in hr: she could never read it back
-    job = client.post("/documents", headers=carol, **upload).json()
-    assert client.get(f"/jobs/{job['id']}", headers=carol).json()["status"] == "done"
-    assert client.get(f"/jobs/{job['id']}", headers=alice).status_code == 404
-    assert (Path(services.documents.upload_dir) / "bramblewood" / "new.md").exists()
-
-    assert client.delete("/documents", headers=bob).status_code == 403
-    assert client.delete("/documents", headers=alice).status_code == 204
-    assert client.get("/documents", headers=alice).json()["documents"] == []
-    assert {d["source"] for d in client.get("/documents", headers=carol).json()["documents"]} \
-        == {"handbook.md", "new.md"}
+@pytest.mark.parametrize("extra", [
+    {"workspace_id": BRAMBLE}, {"tenant": BRAMBLE}, {"scope": {"workspace_id": BRAMBLE}},
+    {"groups": ["hr"]}, {"filters": {"tenant": [BRAMBLE]}}])
+def test_a_request_cannot_choose_its_own_scope(api, extra):
+    """It is refused, not ignored: whoever sends it learns that at once."""
+    client, keys, _, ids = api
+    for path, body in [("/chat", {"message": "leave"}),
+                       ("/ingest", {"source_id": str(ids["north"])})]:
+        response = client.post(path, headers=key(keys, "alice"), json={**body, **extra})
+        assert response.status_code == 422, path
 
 
-def test_images_are_served_only_to_their_tenant(api, tmp_path):
-    client, keys, _ = api
-    folder = tmp_path / "images" / "northwind"
-    folder.mkdir(parents=True)
-    (folder / "chart.png").write_bytes(b"\x89PNG\r\n\x1a\n")
-    assert client.get("/images/chart.png", headers=key(keys, "bob")).status_code == 200
-    assert client.get("/images/chart.png", headers=key(keys, "carol")).status_code == 404
+def test_only_an_admin_indexes_and_only_their_own_workspace(api):
+    client, keys, store, ids = api
+    before = store.sources[ids["north"]].revision
+    body = {"source_id": str(ids["north"])}
+    assert client.post("/ingest", headers=key(keys, "bob"), json=body).status_code == 403
+    response = client.post("/ingest", headers=key(keys, "carol"), json=body)
+    assert (response.status_code, response.json()["error"]["code"]) == (404, "source_not_found")
+    assert store.sources[ids["north"]].revision == before  # untouched

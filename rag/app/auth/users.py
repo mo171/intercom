@@ -28,10 +28,10 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from app.config import ROOT, Settings
+from app.store.scope import EVERYONE
 
 Role = Literal["admin", "member"]
 ROLES: tuple[Role, ...] = ("admin", "member")
-EVERYONE = "everyone"  # the group every user of a tenant is in
 KEY_PREFIX = "dm_"  # recognisable in logs and by secret scanners (like GitHub's "ghp_")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")  # tenants, user names and groups
 

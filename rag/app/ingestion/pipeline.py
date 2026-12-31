@@ -1,50 +1,45 @@
-"""The full ingestion pipeline: load → chunk → add metadata (+ context) → embed + store."""
+"""From a file to its passages: load → split → add context → screen."""
 
 import hashlib
-import uuid
-from datetime import date
+import json
 from pathlib import Path
 
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
-from langchain_core.vectorstores import VectorStore
 
-from app.auth.users import EVERYONE, check_name
-from app.config import ROOT, Settings
+from app.config import Settings
 from app.guardrails.documents import screen_chunks
 from app.ingestion.chunker import split_documents
 from app.ingestion.contextual import add_headers, add_llm_context
 from app.ingestion.loaders import LoadOptions, load_path
 
-
-def chunk_id(chunk: Document) -> str:
-    """A stable id from where the chunk came from and what it says.
-
-    Ingesting the same file twice gives the same ids, so chunks are
-    overwritten instead of duplicated (the pipeline is "idempotent").
-    Written as a UUID, the id format every database accepts.
-
-    Section 11: the tenant is part of the id. Two companies can both upload "handbook.pdf":
-    without it, the second upload would OVERWRITE the first one's chunks.
-    """
-    meta = chunk.metadata
-    where = [meta.get(key, "") for key in ("tenant", "source", "page", "row", "section",
-                                           "table", "figure", "start_index")]
-    key = "|".join([*map(str, where), chunk.page_content])
-    return str(uuid.UUID(hashlib.sha256(key.encode("utf-8")).hexdigest()[:32]))
+# Every setting that changes the passages. Change one: the sources need indexing again.
+CHUNK_SETTINGS = ("chunk_strategy", "chunk_size", "chunk_overlap", "contextual_chunks",
+                  "pdf_parser", "image_descriptions", "scan_documents")
 
 
-def image_folder(settings: Settings, tenant: str) -> Path:
-    """Section 11: each tenant's pictures in their own folder (GET /images checks it)."""
-    return ROOT / settings.image_dir / tenant
+def model_version(settings: Settings) -> str:
+    """Whose vectors these are: only vectors of the same model may be compared."""
+    return f"{settings.embedding_model}@{settings.embedding_dimensions}"
+
+
+def index_version(settings: Settings) -> str:
+    """The model and the chunk settings, saved with each source it was indexed with."""
+    values = {name: str(getattr(settings, name)) for name in CHUNK_SETTINGS}
+    digest = hashlib.sha256(json.dumps(values, sort_keys=True).encode()).hexdigest()
+    return f"{model_version(settings)}/{digest[:12]}"
+
+
+def chunk_text(section: str | None, content: str) -> str:
+    """What is embedded: the headings above a passage say what it is about."""
+    return f"{section}\n{content}" if section else content
 
 
 def load_options(settings: Settings, llm: BaseChatModel | None = None,
-                 describe_images: bool = True, tenant: str | None = None) -> LoadOptions:
-    """Section 10: PDF_PARSER and IMAGE_DESCRIPTIONS → how the loaders read PDFs and images."""
-    image_dir = image_folder(settings, tenant or settings.default_tenant)
+                 describe_images: bool = True) -> LoadOptions:
+    """PDF_PARSER and IMAGE_DESCRIPTIONS → how the loaders read PDFs and images."""
     if not describe_images or settings.image_descriptions == "off":
-        return LoadOptions(settings.pdf_parser, None, image_dir)
+        return LoadOptions(settings.pdf_parser, None)
     from app.generation.generator import describe_image
     from app.providers.llm import get_llm
 
@@ -57,13 +52,11 @@ def load_options(settings: Settings, llm: BaseChatModel | None = None,
             vision = get_llm(settings, settings.vision_model or None)
         return describe_image(vision, image, mime, context)
 
-    return LoadOptions(settings.pdf_parser, describe, image_dir)
+    return LoadOptions(settings.pdf_parser, describe)
 
 
 def chunk_path(path: str | Path, settings: Settings) -> list[Document]:
-    """Load and chunk, without storing. Handy for inspecting and comparing strategies.
-
-    Free: images are not described here (that needs a vision model call per image)."""
+    """Load and split only: free, because pictures are not described here."""
     documents = load_path(path, load_options(settings, describe_images=False))
     return split_documents(
         documents, settings.chunk_size, settings.chunk_overlap, settings.chunk_strategy
@@ -72,7 +65,7 @@ def chunk_path(path: str | Path, settings: Settings) -> list[Document]:
 
 def add_context(chunks: list[Document], documents: list[Document], settings: Settings,
                 llm: BaseChatModel | None = None) -> list[Document]:
-    """Prefix each chunk with its context line, as CONTEXTUAL_CHUNKS says (Section 4)."""
+    """Prefix each chunk with its context line, as CONTEXTUAL_CHUNKS says."""
     if settings.contextual_chunks == "headers":
         return add_headers(chunks)
     if settings.contextual_chunks == "llm":
@@ -80,46 +73,20 @@ def add_context(chunks: list[Document], documents: list[Document], settings: Set
             from app.providers.llm import get_llm
 
             llm = get_llm(settings)
-        return add_llm_context(chunks, documents, llm, settings.max_concurrency)  # Section 15
+        return add_llm_context(chunks, documents, llm, settings.max_concurrency)
     return chunks
 
 
-def prepare(path: str | Path, settings: Settings, llm: BaseChatModel | None = None, *,
-            tenant: str | None = None, group: str = EVERYONE) -> list[Document]:
-    """Load, chunk, add context, screen and stamp everything at `path`: the chunks, ready
-    to be embedded and stored (Section 17: the index decides which of them to store).
+def prepare(path: str | Path, settings: Settings,
+            llm: BaseChatModel | None = None) -> list[Document]:
+    """Everything at `path` as passages, ready to be embedded.
 
-    Section 11: every chunk is stamped with its tenant (default: DEFAULT_TENANT) and the
-    group that may read it. Searches filter on both (app/auth/access.py).
-    Section 14: every chunk is screened for instructions aimed at the model
-    (SCAN_DOCUMENTS): suspicious ones are flagged, or dropped.
-    """
-    tenant = check_name(tenant or settings.default_tenant, "tenant")
-    group = check_name(group, "group")
-    documents = load_path(path, load_options(settings, llm, tenant=tenant))
+    Documents are untrusted: every passage is cleaned of hidden characters, and the ones
+    that give the model instructions are flagged (or dropped) before any prompt."""
+    documents = load_path(path, load_options(settings, llm))
     chunks = split_documents(
         documents, settings.chunk_size, settings.chunk_overlap, settings.chunk_strategy
     )
-    chunks = add_context(chunks, documents, settings, llm)
-    # Section 14: documents are untrusted. Clean them, flag (or drop) the ones that give
-    # the model instructions, before they can reach any prompt.
-    chunks = screen_chunks(chunks, settings.scan_documents)
-    today = date.today().isoformat()
-    for chunk in chunks:
-        chunk.metadata.update(ingested_at=today, tenant=tenant, group=group)
-    return chunks
-
-
-def ingest(path: str | Path, vector_store: VectorStore, settings: Settings,
-           llm: BaseChatModel | None = None, *, tenant: str | None = None,
-           group: str = EVERYONE) -> int:
-    """Load, chunk and store everything at `path`. Returns the number of chunks stored.
-
-    Section 17: this adds, it never removes. Ingest a CHANGED file and its old chunks stay
-    next to the new ones. app/ingestion/index.py (index_file) does it properly.
-    """
-    chunks = prepare(path, settings, llm, tenant=tenant, group=group)
-    if chunks:
-        # The vector store embeds the chunks for us, using its embedding model.
-        vector_store.add_documents(chunks, ids=[chunk_id(c) for c in chunks])
-    return len(chunks)
+    chunks = screen_chunks(add_context(chunks, documents, settings, llm),
+                           settings.scan_documents)
+    return [chunk for chunk in chunks if chunk.page_content.strip()]

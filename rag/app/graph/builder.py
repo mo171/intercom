@@ -18,7 +18,6 @@ from app.graph.nodes import (
 from app.graph.state import ChatState
 from app.guardrails import InputGuard, OutputGuard
 from app.retrieval.reranker import Reranker, get_reranker
-from app.retrieval.retriever import make_retriever
 
 
 def build_graph(
@@ -71,11 +70,11 @@ def build_graph(
     return graph.compile()
 
 
-def graph_from_store(vector_store, llm: BaseChatModel, settings: Settings):
-    """The graph around an existing vector store, as the settings say."""
+def graph_from_settings(retriever: BaseRetriever, llm: BaseChatModel, settings: Settings):
+    """The graph as the settings say."""
     return build_graph(
         llm,
-        make_retriever(vector_store, settings),
+        retriever,
         reranker=get_reranker(settings, llm),
         top_k=settings.top_k,
         # Only the LLM reranker's 0-10 scores have a meaning we can set a bar on.

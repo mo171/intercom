@@ -27,6 +27,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 from app.config import ROOT, Settings, get_settings
 from evals.dataset import DEFAULT_DATASET, Example, load_dataset
@@ -39,7 +40,7 @@ CANDIDATES = 20  # free mode: how many BM25 results count as "candidates"
 
 # The settings that change the results: saved in every report, so you know what ran.
 SNAPSHOT = ["llm_model", "embedding_model", "chunk_strategy", "chunk_size", "chunk_overlap",
-            "pdf_parser", "image_descriptions", "contextual_chunks", "retrieval_mode",
+            "pdf_parser", "image_descriptions", "contextual_chunks", "fetch_k",
             "top_k", "reranker", "grade_documents", "judge_model", "max_answer_tokens"]
 RETRIEVAL = ("id", "kind", "hit", "recall", "rr", "candidate_recall")
 
@@ -61,7 +62,7 @@ def applies(example: Example, settings: Settings, mode: str) -> bool:
 def run_free(examples: list[Example], settings: Settings) -> list[dict]:
     """Keyword search over the sample documents: the retrieval metrics, for free."""
     from app.ingestion.pipeline import chunk_path
-    from app.retrieval.hybrid import BM25
+    from app.retrieval.keywords import BM25
 
     bm25 = BM25(chunk_path(SAMPLE, settings))
     rows = []
@@ -74,7 +75,7 @@ def run_free(examples: list[Example], settings: Settings) -> list[dict]:
     return rows
 
 
-def ask(graph, question: str, prices=None) -> tuple[dict, list]:
+def ask(graph, question: str, prices=None, scope=None) -> tuple[dict, list]:
     """One question through the graph. Returns (result, the passages it answered from).
 
     stream_mode=["updates", "values"] gives both what each node returned (we keep what
@@ -84,7 +85,7 @@ def ask(graph, question: str, prices=None) -> tuple[dict, list]:
 
     start, tracker = time.perf_counter(), UsageTracker()
     candidates, state = None, {}
-    for mode, chunk in graph.stream({"question": question, "history": []},
+    for mode, chunk in graph.stream({"question": question, "history": [], "scope": scope},
                                     {"callbacks": [tracker]},
                                     stream_mode=["updates", "values"]):
         if mode == "updates" and candidates is None and "retrieve" in chunk:
@@ -110,26 +111,44 @@ def ask(graph, question: str, prices=None) -> tuple[dict, list]:
     return result, documents
 
 
+def index_folder(folder: Path, settings: Settings, llm, embeddings):
+    """Every file in `folder`, indexed as the service does it, in an in-memory store."""
+    from app.ingestion.indexer import Indexer
+    from app.store.files import StoredFile
+    from app.store.memory import MemoryStore
+
+    class Folder:
+        def read(self, key: str, max_bytes: int) -> StoredFile:
+            return StoredFile((folder / key).read_bytes(), None)
+
+    store, workspace, chunks = MemoryStore(), uuid4(), 0
+    indexer = Indexer(store, Folder(), embeddings, settings, llm)
+    for path in sorted(folder.iterdir()):
+        source = store.add_source(workspace, path.name, storage_key=path.name)
+        result = indexer.index(workspace, source)
+        if result.status != "ready":
+            raise RuntimeError(f"{path.name}: {result.error}")
+        chunks += result.chunks
+    return store, workspace, chunks
+
+
 def run_full(examples: list[Example], settings: Settings, judge: bool, show: bool) -> list[dict]:
     """The real pipeline, built from settings, on a fresh in-memory copy of data/sample."""
-    from langchain_core.vectorstores import InMemoryVectorStore
-
-    from app.graph.builder import graph_from_store
-    from app.ingestion.pipeline import ingest
+    from app.graph.builder import graph_from_settings
     from app.providers.embeddings import get_embeddings
     from app.providers.llm import get_llm
+    from app.retrieval.retriever import ScopedRetriever
+    from app.store import Scope
     from app.usage import price_table
     from evals.judge import judge_answer
 
-    # The eval measures answer quality, not access control (tests/test_tenancy.py does
-    # that): with AUTH=on the search would refuse to run without a user's scope.
-    settings = settings.model_copy(update={"auth": "off"})
-    llm = get_llm(settings)
+    llm, embeddings = get_llm(settings), get_embeddings(settings)
     judge_llm = get_llm(settings, settings.judge_model or None) if judge else None
-    store = InMemoryVectorStore(get_embeddings(settings))
-    print(f"Ingesting {shown(SAMPLE)} ...", flush=True)
-    chunks = ingest(SAMPLE, store, settings, llm)
-    graph = graph_from_store(store, llm, settings)
+    print(f"Indexing {shown(SAMPLE)} ...", flush=True)
+    store, workspace, chunks = index_folder(SAMPLE, settings, llm, embeddings)
+    scope = Scope(workspace)
+    retriever = ScopedRetriever(store=store, embeddings=embeddings, k=settings.fetch_k)
+    graph = graph_from_settings(retriever, llm, settings)
     prices = price_table(settings.model_prices)
     print(f"{chunks} chunks. Asking {len(examples)} questions"
           f"{' and judging the answers' if judge else ''}.\n", flush=True)
@@ -137,7 +156,7 @@ def run_full(examples: list[Example], settings: Settings, judge: bool, show: boo
     rows = []
     for number, example in enumerate(examples, start=1):
         try:
-            result, documents = ask(graph, example.question, prices)
+            result, documents = ask(graph, example.question, prices, scope)
         except Exception as error:  # noqa: BLE001 - one failure shouldn't stop the run
             result, documents = {"error": f"{type(error).__name__}: {error}"[:300]}, []
         row = score_example(example, result)

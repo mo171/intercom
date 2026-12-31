@@ -44,7 +44,6 @@ class LoadOptions:
 
     pdf_parser: str = "layout"  # "text": plain text (Section 2) · "layout": tables found too
     describe: Describer | None = None  # None: images are skipped
-    image_dir: Path | None = None  # where extracted images are saved, for the UI to show
 
 
 DEFAULT = LoadOptions()
@@ -150,20 +149,17 @@ def image_bytes(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def image_document(image: Image.Image, name: str, meta: dict, context: str,
+def image_document(image: Image.Image, meta: dict, context: str,
                    options: LoadOptions) -> Document | None:
-    """Describe one image, save it for the UI, and return its Document (None: skipped)."""
+    """Describe one image and return its Document (None: skipped)."""
     if min(image.size) < MIN_IMAGE_SIDE or options.describe is None:
         return None
     png = image_bytes(image)
     description = options.describe(png, "image/png", context).strip()
     if not description:
         return None  # the model said it is decorative: a logo, a divider
-    if options.image_dir is not None:
-        options.image_dir.mkdir(parents=True, exist_ok=True)
-        (options.image_dir / name).write_bytes(png)
     return Document(page_content=description,
-                    metadata={**meta, "content_type": "image", "image": name})
+                    metadata={**meta, "content_type": "image"})
 
 
 def pdf_images(reader: PdfReader, path: Path, meta: dict, pages: list[Document],
@@ -176,8 +172,8 @@ def pdf_images(reader: PdfReader, path: Path, meta: dict, pages: list[Document],
         for picture in page.images:
             number = len(documents) + 1
             context = f"{path.name}, page {i + 1}. The page says:\n{text_of.get(i, '')[:1500]}"
-            document = image_document(picture.image, f"{path.stem}-p{i + 1}-{number}.png",
-                                      {**meta, "page": i, "figure": number}, context, options)
+            document = image_document(picture.image, {**meta, "page": i, "figure": number},
+                                      context, options)
             if document is not None:
                 document.page_content = f"Figure {number} (page {i + 1}): " \
                                         f"{document.page_content}"
@@ -188,7 +184,7 @@ def pdf_images(reader: PdfReader, path: Path, meta: dict, pages: list[Document],
 def load_image(path: Path, options: LoadOptions = DEFAULT) -> list[Document]:
     """A picture on its own (.png, .jpg): its description is the document."""
     with Image.open(path) as image:
-        document = image_document(image, f"{path.stem}.png", base_metadata(path),
+        document = image_document(image, base_metadata(path),
                                   f"An image file named {path.name}.", options)
     return [document] if document is not None else []
 
