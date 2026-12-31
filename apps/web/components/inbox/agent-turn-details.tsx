@@ -4,8 +4,6 @@ import {
   type AgentTurnMatch,
   type AgentTurnSummary,
   type MessageClassification,
-  RETRIEVAL_CONTEXT_SIMILARITY,
-  RETRIEVAL_MIN_SIMILARITY,
 } from "@movindesk/shared";
 import { ChevronDownIcon, SparklesIcon } from "lucide-react";
 import { useId, useState } from "react";
@@ -31,9 +29,9 @@ function classificationLabel(classification: MessageClassification): string {
 function handoffSentence(reason: AgentTurnSummary["handoffReason"]): string {
   switch (reason) {
     case "no_relevant_knowledge":
-      return "Handed off: nothing in the knowledge base matched closely enough";
+      return "Handed off: nothing in the knowledge base covers this";
     case "low_confidence":
-      return "Handed off: the agent couldn't answer from what it found";
+      return "Handed off: the knowledge base doesn't answer all of it";
     case "visitor_requested":
       return "Handed off: the visitor asked for a person";
     case "agent_off":
@@ -74,29 +72,13 @@ function seconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
 }
 
-function formatScore(score: number): string {
-  return score.toFixed(2);
-}
-
-function matchStatus(match: AgentTurnMatch, best: number): string {
-  if (match.used) return "Used";
-  if (
-    best < RETRIEVAL_MIN_SIMILARITY ||
-    match.score < RETRIEVAL_CONTEXT_SIMILARITY
-  ) {
-    return "Below threshold";
-  }
-  return "Read, not used";
-}
-
 function Matches({ matches }: { matches: readonly AgentTurnMatch[] }) {
-  const best = matches[0]?.score ?? 0;
   return (
     <div className="flex flex-col gap-2">
       <p className="text-muted-foreground">
         {matches.length === 0
-          ? "The knowledge base search found nothing."
-          : `The best match needs ${formatScore(RETRIEVAL_MIN_SIMILARITY)} for the agent to answer, and others from ${formatScore(RETRIEVAL_CONTEXT_SIMILARITY)} join it.`}
+          ? "Nothing in the knowledge base helped with this."
+          : "What it found, rated by how much it helps:"}
       </p>
       {matches.length > 0 ? (
         <ol className="flex flex-col gap-1.5">
@@ -129,15 +111,15 @@ function Matches({ matches }: { matches: readonly AgentTurnMatch[] }) {
                 />
               </span>
               <span className="font-mono text-muted-foreground tabular-nums">
-                {formatScore(match.score)}
+                {Math.round(match.score * 10)}/10
               </span>
               <span
                 className={cn(
-                  "w-24 text-right",
+                  "w-14 text-right",
                   match.used ? "font-medium" : "text-muted-foreground",
                 )}
               >
-                {matchStatus(match, best)}
+                {match.used ? "Quoted" : "Read"}
               </span>
             </li>
           ))}
@@ -199,6 +181,11 @@ export function AgentTurnDetails({ turn }: { turn: AgentTurnSummary }) {
               {classificationLabel(turn.classification)}
             </span>
             <p className="text-sm">{outcomeSentence(turn)}</p>
+            {turn.detail && turn.handoffReason === "low_confidence" ? (
+              <p className="text-muted-foreground first-letter:uppercase">
+                {turn.detail}
+              </p>
+            ) : null}
             {turn.error ? (
               <p className="font-mono wrap-anywhere text-muted-foreground">
                 {turn.error}

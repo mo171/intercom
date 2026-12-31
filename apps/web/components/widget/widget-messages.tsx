@@ -1,54 +1,45 @@
+import type { Citation } from "@movindesk/shared";
 import type { ReactNode } from "react";
-import { Streamdown } from "streamdown";
+import { ChatMarkdown } from "@/components/chat/chat-markdown";
+import { CitationSources } from "@/components/chat/citation-card";
 import type { WidgetMessage } from "./types";
 import { WidgetAvatar } from "./widget-avatar";
 
 type Sender = { name: string; avatarUrl: string };
 
+const NO_CITATIONS: readonly Citation[] = [];
+
 function SenderMessage({
   sender,
   showSender,
+  footer,
   children,
 }: {
   sender: Sender;
   showSender: boolean;
+  /** Under the bubble, such as the sources of an answer. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-end gap-2 pr-8">
-      {showSender ? (
-        <WidgetAvatar name={sender.name} src={sender.avatarUrl} />
-      ) : (
-        <span className="w-7 shrink-0" aria-hidden />
-      )}
-      <div className="flex min-w-0 flex-col gap-1">
+    <div className="flex flex-col gap-1 pr-8">
+      <div className="flex items-end gap-2">
         {showSender ? (
-          <p className="px-1 text-xs text-muted-foreground">{sender.name}</p>
-        ) : null}
-        <div className="rounded-xl rounded-bl-sm bg-muted px-3.5 py-2 text-sm/relaxed break-words text-foreground">
-          {children}
+          <WidgetAvatar name={sender.name} src={sender.avatarUrl} />
+        ) : (
+          <span className="w-7 shrink-0" aria-hidden />
+        )}
+        <div className="flex min-w-0 flex-col gap-1">
+          {showSender ? (
+            <p className="px-1 text-xs text-muted-foreground">{sender.name}</p>
+          ) : null}
+          <div className="rounded-xl rounded-bl-sm bg-muted px-3.5 py-2 text-sm/relaxed break-words text-foreground">
+            {children}
+          </div>
         </div>
       </div>
+      {footer ? <div className="pl-9">{footer}</div> : null}
     </div>
-  );
-}
-
-function MessageMarkdown({
-  body,
-  streaming = false,
-}: {
-  body: string;
-  streaming?: boolean;
-}) {
-  return (
-    <Streamdown
-      mode={streaming ? "streaming" : "static"}
-      isAnimating={streaming}
-      controls={false}
-      className="space-y-2 [&_ol]:space-y-0.5 [&_ul]:space-y-0.5"
-    >
-      {body}
-    </Streamdown>
   );
 }
 
@@ -98,14 +89,22 @@ function MessageItem({
   switch (message.author) {
     case "agent":
       return (
-        <SenderMessage sender={agent} showSender={showSender}>
-          <MessageMarkdown body={message.body} streaming={message.streaming} />
+        <SenderMessage
+          sender={agent}
+          showSender={showSender}
+          footer={<CitationSources citations={message.citations ?? []} />}
+        >
+          <ChatMarkdown
+            body={message.body}
+            streaming={message.streaming ?? false}
+            citations={message.citations ?? NO_CITATIONS}
+          />
         </SenderMessage>
       );
     case "member":
       return (
         <SenderMessage sender={message.member} showSender={showSender}>
-          <MessageMarkdown body={message.body} />
+          <ChatMarkdown body={message.body} />
         </SenderMessage>
       );
     case "visitor":

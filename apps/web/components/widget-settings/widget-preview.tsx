@@ -12,6 +12,7 @@ import { WidgetWindow } from "@/components/widget/widget-window";
 import { cn } from "@/lib/utils";
 import {
   mockPreviewAgentOffConversation,
+  mockPreviewCitedConversation,
   mockPreviewConversation,
 } from "@/lib/widget/mock-data";
 
@@ -26,13 +27,16 @@ const previewStateLabels: Record<PreviewState, string> = {
 function previewMessages(
   state: PreviewState,
   agentEnabled: boolean,
+  showCitations: boolean,
 ): readonly WidgetMessage[] {
   switch (state) {
     case "start":
       return [];
     case "conversation":
       return agentEnabled
-        ? mockPreviewConversation
+        ? showCitations
+          ? mockPreviewCitedConversation
+          : mockPreviewConversation
         : mockPreviewAgentOffConversation;
     default: {
       const unreachable: never = state;
@@ -92,10 +96,12 @@ function PagePlaceholder() {
 
 export function WidgetPreview({
   appearance,
+  showCitations,
   domain,
   className,
 }: {
   appearance: WidgetAppearance;
+  showCitations: boolean;
   domain: string;
   className?: string;
 }) {
@@ -146,7 +152,11 @@ export function WidgetPreview({
             <WidgetWindow
               preview
               appearance={appearance}
-              messages={previewMessages(state, appearance.agentEnabled)}
+              messages={previewMessages(
+                state,
+                appearance.agentEnabled,
+                showCitations,
+              )}
               className="min-h-0 w-full max-w-[360px] flex-1"
             />
             <div inert>

@@ -73,7 +73,12 @@ export function toWidgetMessages(
       case "visitor":
         return { id: message.id, author: "visitor", body: message.body };
       case "agent":
-        return { id: message.id, author: "agent", body: message.body };
+        return {
+          id: message.id,
+          author: "agent",
+          body: message.body,
+          citations: message.citations,
+        };
       case "member":
         return {
           id: message.id,

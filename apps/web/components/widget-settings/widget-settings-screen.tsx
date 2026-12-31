@@ -53,10 +53,18 @@ export function WidgetSettingsScreen() {
     mode: "onChange",
   });
   const autosave = useWidgetSettingsAutosave(form, defaultValues);
-  const [agentName, color, position, greeting, allowedDomains] = useWatch({
-    control: form.control,
-    name: ["agentName", "color", "position", "greeting", "allowedDomains"],
-  });
+  const [agentName, color, position, greeting, allowedDomains, showCitations] =
+    useWatch({
+      control: form.control,
+      name: [
+        "agentName",
+        "color",
+        "position",
+        "greeting",
+        "allowedDomains",
+        "showCitations",
+      ],
+    });
 
   const { setColor: setDashboardColor } = useDashboardAccent();
   useEffect(() => setDashboardColor(color), [color, setDashboardColor]);
@@ -129,6 +137,7 @@ export function WidgetSettingsScreen() {
         </div>
         <WidgetPreview
           appearance={appearance}
+          showCitations={showCitations}
           domain={allowedDomains[0] ?? "yourwebsite.com"}
           className="mx-auto w-full max-w-[25rem] @5xl:sticky @5xl:top-6 @5xl:mx-0"
         />

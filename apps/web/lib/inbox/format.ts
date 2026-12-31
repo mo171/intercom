@@ -174,7 +174,11 @@ export function displayUrl(url: string): string {
 /** Plain text for one-line previews of markdown the agent or a member wrote. */
 export function stripMarkdown(text: string): string {
   return text
+    .replace(/\\r\\n|\\n/g, " ")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[ \t]*\[\d{1,2}\]/g, "") // source marks
+    .replace(/^\s*\|?[\s:|-]*-{3,}[\s:|-]*$/gm, "") // the line under a table's header
+    .replace(/\s*\|\s*/g, " ")
     .replace(/[*_`#>]/g, "")
     .replace(/^\s*\d+\.\s+/gm, "")
     .replace(/^\s*-\s+/gm, "")

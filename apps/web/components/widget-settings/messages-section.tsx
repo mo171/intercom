@@ -6,11 +6,13 @@ import {
 } from "@movindesk/shared";
 import { MessageCircleQuestionIcon } from "lucide-react";
 import Link from "next/link";
+import { Controller } from "react-hook-form";
 import {
   SettingsRow,
   SettingsSection,
 } from "@/components/dashboard/settings-section";
 import { FieldError } from "@/components/ui/field";
+import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -62,6 +64,26 @@ export function MessagesSection({
             {length}/{GREETING_MAX_LENGTH}
           </p>
         </div>
+      </SettingsRow>
+
+      <SettingsRow
+        label="Show sources"
+        htmlFor="show-citations"
+        description="Adds small numbers to the agent's answers. Visitors can tap one to see the source's name and the words it came from. You always see them in the inbox."
+      >
+        <Controller
+          control={form.control}
+          name="showCitations"
+          render={({ field }) => (
+            <Switch
+              id="show-citations"
+              ref={field.ref}
+              checked={field.value}
+              onCheckedChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          )}
+        />
       </SettingsRow>
 
       <SettingsRow

@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  oldFormatAdvice,
   type Source,
   SOURCE_FILE_EXTENSIONS,
   SOURCE_MAX_BYTES,
@@ -17,6 +18,7 @@ import {
   BookOpenIcon,
   CheckIcon,
   EyeIcon,
+  InfoIcon,
   Loader2Icon,
   PencilIcon,
   PlusIcon,
@@ -189,14 +191,21 @@ function sourceMeta(source: Source): ReactNode {
       );
     case "ready": {
       const ready = `${size} · ${plural(source.chunkCount, "chunk", "chunks")}`;
-      if (!source.error) return ready;
+      if (!source.error && source.notes.length === 0) return ready;
       return (
         <>
           {ready}
-          <span className="block whitespace-normal text-amber-700 dark:text-amber-300">
-            The new version couldn&apos;t be processed, so the previous one is
-            still answering: {source.error}
-          </span>
+          {source.notes.map((note) => (
+            <span key={note} className="block whitespace-normal">
+              {note}
+            </span>
+          ))}
+          {source.error ? (
+            <span className="block whitespace-normal text-amber-700 dark:text-amber-300">
+              The new version couldn&apos;t be processed, so the previous one is
+              still answering: {source.error}
+            </span>
+          ) : null}
         </>
       );
     }
@@ -462,17 +471,23 @@ export function KnowledgeSection() {
           accept={SOURCE_FILE_EXTENSIONS}
           maxBytes={SOURCE_MAX_BYTES}
           title="Drag and drop your files"
-          hint="PDF, Markdown or text, up to 10 MB each. A file with the same name replaces the old one."
+          hint="PDF, Word, Excel, PowerPoint, CSV, web pages, text or pictures, up to 10 MB each. A file with the same name replaces the old one."
           onFiles={(files) => {
             setRejections([]);
             uploads.upload(files);
           }}
+          adviseOn={oldFormatAdvice}
           onReject={(rejected) =>
             setRejections(
               rejected.map((item) => `${item.fileName}: ${item.reason}`),
             )
           }
         />
+        <p className="flex items-start gap-1.5 px-0.5 text-xs/relaxed text-muted-foreground">
+          <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          Visitors can be told anything in here, so leave out what&apos;s
+          private.
+        </p>
         {rejections.map((message) => (
           <FieldError key={message} className="break-words">
             {message}

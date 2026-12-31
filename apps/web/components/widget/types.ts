@@ -1,4 +1,4 @@
-import type { WidgetColor, WidgetPosition } from "@movindesk/shared";
+import type { Citation, WidgetColor, WidgetPosition } from "@movindesk/shared";
 
 /** Everything the widget needs to render itself, resolved for display. */
 export type WidgetAppearance = {
@@ -24,5 +24,7 @@ export type WidgetMessage =
       body: string;
       /** Still streaming in; not saved yet. */
       streaming?: boolean;
+      /** What the visitor may see of its sources. Empty when citations are off. */
+      citations?: readonly Citation[];
     }
   | { id: string; author: "member"; body: string; member: WidgetMember };

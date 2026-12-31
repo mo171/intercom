@@ -22,6 +22,7 @@ export function Dropzone({
   disabled = false,
   onFiles,
   onReject,
+  adviseOn,
   title = "Drag and drop files here",
   hint,
   compact = false,
@@ -35,6 +36,8 @@ export function Dropzone({
   disabled?: boolean;
   onFiles: (files: File[]) => void;
   onReject?: (rejections: DropzoneRejection[]) => void;
+  /** What to do about a file type that isn't accepted, when there's a way. */
+  adviseOn?: (fileName: string) => string | null;
   title?: string;
   hint?: ReactNode;
   /** A single row instead of a stacked card, for small inline uploads. */
@@ -64,7 +67,7 @@ export function Dropzone({
       if (!allowed) {
         rejected.push({
           fileName: file.name,
-          reason: "This file type isn't supported.",
+          reason: adviseOn?.(file.name) ?? "This file type isn't supported.",
         });
       } else if (file.size > maxBytes) {
         rejected.push({

@@ -3,6 +3,7 @@
 import type {
   AgentTurnSummary,
   ConversationDetail,
+  MemberCitation,
   Message,
   ReplySource,
   SystemEvent,
@@ -16,7 +17,9 @@ import {
   UserRoundCheckIcon,
 } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { Streamdown } from "streamdown";
+import { ChatMarkdown } from "@/components/chat/chat-markdown";
+import { CitationCard, groupBySource } from "@/components/chat/citation-card";
+import { Button } from "@/components/ui/button";
 import { AgentTurnDetails } from "@/components/inbox/agent-turn-details";
 import {
   AgentAvatar,
@@ -46,6 +49,8 @@ type ThreadItem =
       author: SpokenMessage["author"];
       messages: SpokenMessage[];
     };
+
+const NO_CITATIONS: readonly MemberCitation[] = [];
 
 const GROUP_GAP_MS = 5 * 60_000;
 /** How close to the end counts as reading the latest messages. */
@@ -107,6 +112,7 @@ export function MessageThread({
           createdAt: partial.startedAt,
           author: "agent",
           body: partial.text,
+          citations: [],
         },
       ]
     : conversation.messages;
@@ -177,6 +183,7 @@ export function MessageThread({
                 item={item}
                 streamingId={partial?.messageId ?? null}
                 agentSources={conversation.agentSources}
+                agentCitations={conversation.agentCitations}
                 agentTurns={conversation.agentTurns}
                 isNew={isNew}
               />
@@ -269,6 +276,7 @@ function MessageGroup({
   item,
   streamingId,
   agentSources,
+  agentCitations,
   agentTurns,
   isNew,
 }: {
@@ -276,6 +284,7 @@ function MessageGroup({
   item: Extract<ThreadItem, { kind: "group" }>;
   streamingId: string | null;
   agentSources: ConversationDetail["agentSources"];
+  agentCitations: ConversationDetail["agentCitations"];
   agentTurns: ConversationDetail["agentTurns"];
   isNew: (id: string) => boolean;
 }) {
@@ -342,6 +351,7 @@ function MessageGroup({
             message={message}
             streaming={message.id === streamingId}
             sources={agentSources?.[message.id] ?? []}
+            citations={agentCitations?.[message.id] ?? NO_CITATIONS}
             turn={agentTurns?.[message.id] ?? null}
             entering={isNew(message.id)}
           />
@@ -353,9 +363,11 @@ function MessageGroup({
 
 function ReplySources({
   sources,
+  citations,
   entering,
 }: {
   sources: readonly ReplySource[];
+  citations: readonly MemberCitation[];
   /** Sources are logged after the reply arrives, so they fade in on their own. */
   entering: boolean;
 }) {
@@ -363,7 +375,9 @@ function ReplySources({
     open: boolean;
     source: { id: string; name: string } | null;
   }>({ open: false, source: null });
-  if (sources.length === 0) return null;
+  if (sources.length === 0 && citations.length === 0) return null;
+  const view = (id: string, name: string) =>
+    setPreview({ open: true, source: { id, name } });
   return (
     <div
       className={cn(
@@ -372,31 +386,63 @@ function ReplySources({
       )}
     >
       <span>Answered from</span>
-      {sources.map((source) => {
-        const { name } = source;
-        return name ? (
-          <button
-            key={source.id}
-            type="button"
-            title={`View the chunks of ${name}`}
-            onClick={() =>
-              setPreview({ open: true, source: { id: source.id, name } })
+      {groupBySource(citations).map((group) => {
+        const { sourceId, source: name } = group[0];
+        const known = sources.find((source) => source.id === sourceId)?.name;
+        return (
+          <CitationCard
+            key={sourceId ?? name}
+            citations={group}
+            trigger={
+              <button
+                type="button"
+                className="flex max-w-56 cursor-pointer items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 transition-colors outline-none hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 data-popup-open:text-foreground"
+              >
+                <FileTextIcon className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{name}</span>
+              </button>
             }
-            className="flex max-w-56 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 transition-colors outline-none hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <FileTextIcon className="size-3 shrink-0" aria-hidden />
-            <span className="truncate">{name}</span>
-          </button>
-        ) : (
-          <span
-            key={source.id}
-            className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 italic"
-          >
-            <FileTextIcon className="size-3 shrink-0" aria-hidden />A deleted
-            source
-          </span>
+            action={
+              sourceId && known ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full"
+                  onClick={() => view(sourceId, known)}
+                >
+                  View the whole source
+                </Button>
+              ) : undefined
+            }
+          />
         );
       })}
+      {citations.length > 0
+        ? null
+        : sources.map((source) => {
+            const { name } = source;
+            return name ? (
+              <button
+                key={source.id}
+                type="button"
+                title={`View the chunks of ${name}`}
+                onClick={() => view(source.id, name)}
+                className="flex max-w-56 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 transition-colors outline-none hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+              >
+                <FileTextIcon className="size-3 shrink-0" aria-hidden />
+                <span className="truncate">{name}</span>
+              </button>
+            ) : (
+              <span
+                key={source.id}
+                className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 italic"
+              >
+                <FileTextIcon className="size-3 shrink-0" aria-hidden />A
+                deleted source
+              </span>
+            );
+          })}
       <ChunkPreviewDialog
         open={preview.open}
         source={preview.source}
@@ -410,12 +456,15 @@ function MessageBubble({
   message,
   streaming,
   sources,
+  citations,
   turn,
   entering,
 }: {
   message: SpokenMessage;
   streaming: boolean;
   sources: readonly ReplySource[];
+  /** The quotes the reply rests on. Members see them even when visitors don't. */
+  citations: readonly MemberCitation[];
   /** How the agent handled this visitor message, if it did. */
   turn: AgentTurnSummary | null;
   /** The message arrived while the conversation was open. */
@@ -457,10 +506,18 @@ function MessageBubble({
               enter,
             )}
           >
-            <MessageMarkdown body={message.body} streaming={streaming} />
+            <ChatMarkdown
+              body={message.body}
+              streaming={streaming}
+              citations={citations}
+            />
           </div>
           {streaming ? null : (
-            <ReplySources sources={sources} entering={entering} />
+            <ReplySources
+              sources={sources}
+              citations={citations}
+              entering={entering}
+            />
           )}
         </>
       );
@@ -468,11 +525,11 @@ function MessageBubble({
       return (
         <div
           className={cn(
-            "rounded-xl rounded-tr-sm bg-primary px-3.5 py-2 text-sm text-primary-foreground [&_a]:text-primary-foreground [&_code]:bg-primary-foreground/15 [&_code]:text-primary-foreground",
+            "rounded-xl rounded-tr-sm bg-primary px-3.5 py-2 text-sm text-primary-foreground",
             enter,
           )}
         >
-          <MessageMarkdown body={message.body} />
+          <ChatMarkdown body={message.body} />
         </div>
       );
     default: {
@@ -480,23 +537,4 @@ function MessageBubble({
       throw new Error(`Unhandled message: ${JSON.stringify(unhandled)}`);
     }
   }
-}
-
-function MessageMarkdown({
-  body,
-  streaming = false,
-}: {
-  body: string;
-  streaming?: boolean;
-}) {
-  return (
-    <Streamdown
-      mode={streaming ? "streaming" : "static"}
-      isAnimating={streaming}
-      controls={false}
-      className="space-y-2 wrap-anywhere [&_ol]:space-y-0.5 [&_ul]:space-y-0.5"
-    >
-      {body}
-    </Streamdown>
-  );
 }

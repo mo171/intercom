@@ -42,7 +42,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Toaster } from "@/components/ui/sonner";
-import { MOBILE_QUERY, useIsMobile } from "@/hooks/use-mobile";
+import { useNarrowerThan } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import { INBOX_LAYOUT_COOKIE } from "@/lib/inbox/layout-cookie";
 import { visitorLabel } from "@/lib/inbox/format";
@@ -53,12 +53,15 @@ const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 function saveLayout(layout: Layout, meta: LayoutChangedMeta) {
   // A phone mounts the desktop panes for one render before the mobile view
   // takes over. That squeezed layout mustn't reach the cookie desktop reads.
-  if (window.matchMedia(MOBILE_QUERY).matches) return;
+  if (window.innerWidth < THREE_PANES_PX) return;
   const value = encodeURIComponent(
     JSON.stringify(meta.requestedLayout ?? layout),
   );
   document.cookie = `${INBOX_LAYOUT_COOKIE}=${value}; path=/; max-age=${ONE_YEAR_SECONDS}; samesite=lax`;
 }
+
+/** The sidebar, three panes at their smallest, and the gaps between them. */
+const THREE_PANES_PX = 1024;
 
 type OpenConversation = {
   requestedId: string | undefined;
@@ -111,7 +114,7 @@ function InboxPanes({ defaultLayout }: { defaultLayout: Layout | undefined }) {
   const filterValue = searchParams.get("state");
   const open = useOpenConversation(selectedId);
   const [search, setSearch] = useState("");
-  const isMobile = useIsMobile();
+  const onePane = useNarrowerThan(THREE_PANES_PX);
 
   const list = (
     <ConversationList
@@ -122,7 +125,7 @@ function InboxPanes({ defaultLayout }: { defaultLayout: Layout | undefined }) {
     />
   );
 
-  if (isMobile) {
+  if (onePane) {
     return selectedId ? (
       <MobileConversation
         open={open}

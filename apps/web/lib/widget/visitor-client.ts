@@ -30,14 +30,6 @@ export function saveVisitorToken(workspaceId: string, token: string) {
   } catch {}
 }
 
-export function clearVisitorToken(workspaceId: string) {
-  currentToken = null;
-  memoryTokens.delete(workspaceId);
-  try {
-    window.localStorage.removeItem(storageKey(workspaceId));
-  } catch {}
-}
-
 const link = new RPCLink({
   url: "/rpc",
   origin: () => window.location.origin,

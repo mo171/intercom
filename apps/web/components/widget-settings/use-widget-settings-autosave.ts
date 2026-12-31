@@ -29,6 +29,7 @@ function delayFor(field: keyof WidgetSettingsInput): number {
       return TEXT_DELAY_MS;
     case "color":
     case "position":
+    case "showCitations":
     case "allowedDomains":
       return DISCRETE_DELAY_MS;
     default: {

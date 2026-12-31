@@ -141,13 +141,23 @@ export function WidgetWindow({
   const lastMessageId = lastMessage?.id;
   // A streaming reply grows without changing its id.
   const lastMessageLength = lastMessage?.body.length;
+  // Its sources arrive with the saved message and add a line under it.
+  const lastMessageSources =
+    lastMessage?.author === "agent" ? lastMessage.citations?.length : undefined;
   const ownMessageLast = lastMessage?.author === "visitor";
   const typingShown = typing !== null;
   useEffect(() => {
     const element = scrollRef.current;
     if (!element || !(stickToEnd.current || ownMessageLast)) return;
     element.scrollTop = element.scrollHeight;
-  }, [lastMessageId, lastMessageLength, ownMessageLast, notice, typingShown]);
+  }, [
+    lastMessageId,
+    lastMessageLength,
+    lastMessageSources,
+    ownMessageLast,
+    notice,
+    typingShown,
+  ]);
 
   return (
     <section
@@ -180,7 +190,7 @@ export function WidgetWindow({
             element.scrollHeight - element.scrollTop - element.clientHeight <
             STICK_TO_END_PX;
         }}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-4"
+        className="flex min-h-0 flex-1 [scrollbar-width:thin] [scrollbar-color:color-mix(in_oklch,currentColor_20%,transparent)_transparent] flex-col gap-3 overflow-y-auto overscroll-contain px-4 py-4"
       >
         {loadError ? (
           <LoadError onRetry={loadError.onRetry} />

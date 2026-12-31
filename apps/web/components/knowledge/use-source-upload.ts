@@ -97,6 +97,7 @@ export function useSourceUploads(sources: readonly Source[]): SourceUploads {
     );
     if (stored) {
       drop(key);
+      await safe(client.knowledge.finishUpload({ id: target.source.id }));
       return;
     }
 

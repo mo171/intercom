@@ -36,7 +36,6 @@ import {
   toWidgetMessages,
 } from "@/lib/widget/thread";
 import {
-  clearVisitorToken,
   createVisitorQueryClient,
   readVisitorToken,
   saveVisitorToken,
@@ -133,6 +132,7 @@ function Widget({
   const [pending, setPending] = useState<readonly WidgetMessage[]>([]);
   const [seenReplies, setSeenReplies] = useState<number | null>(null);
   const pendingId = useRef(0);
+  const lastSend = useRef<Promise<unknown>>(Promise.resolve());
   const launcherRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
 
@@ -161,7 +161,8 @@ function Widget({
       if (!(error instanceof VisitorUnauthorizedError)) throw error;
       const previous =
         queryClient.getQueryData<WidgetSession>(sessionKey)?.visitorId;
-      clearVisitorToken(workspaceId);
+      // The saved token goes along: if it's still good, the server resumes the same
+      // visitor and their conversation. Only an invalid one makes a new visitor.
       const next = await queryClient.fetchQuery({
         queryKey: sessionKey,
         queryFn: startSession,
@@ -327,9 +328,12 @@ function Widget({
     };
     setPending((current) => [...current, optimistic]);
     try {
-      const next = await asVisitor(() =>
-        visitorClient.widget.sendMessage({ body }),
+      // One at a time: two quick messages must be saved in the order they were typed.
+      const sent = lastSend.current.then(() =>
+        asVisitor(() => visitorClient.widget.sendMessage({ body })),
       );
+      lastSend.current = sent.catch(() => undefined);
+      const next = await sent;
       queryClient.setQueryData<WidgetThread>(threadKey, (current) =>
         mergeThread(current, next),
       );
