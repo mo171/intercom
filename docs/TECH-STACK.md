@@ -66,6 +66,7 @@ The widget's embed script (the small loader a customer pastes into their site) l
 - **Tailwind CSS + shadcn/ui** for the dashboard _and_ the widget: one design system.
 - **React Hook Form + Zod** for dashboard forms. Zod schemas come from `packages/shared` so forms and API inputs validate identically.
 - **Streamdown** renders Markdown in messages. It's built for streaming AI text, so partially streamed agent replies render cleanly.
+- **Shiki** and **cmdk** come with shadcn's `CodeBlock` and `Command`. The public docs use them: Shiki highlights code on the server, and cmdk runs the search.
 - **Widget:** the chat UI is a Next.js route (for example `/widget/[workspaceId]`) loaded in an iframe. The embed script is a tiny vanilla TypeScript bundle that injects the launcher bubble and the iframe into the customer's page, and passes position and color settings.
 - **Dashboard widget settings** use the split layout from the PRD (settings on the left, a live widget preview on the right). The preview renders the real widget components.
 

@@ -92,7 +92,7 @@ The standard shadcn `neutral` set (`background`, `foreground`, `primary`, `secon
 **Rules**
 
 - **One font family.** Everything is Geist: Geist Sans for UI, Geist Pixel for display, Geist Mono for code. Don't add other families.
-- Geist Pixel is for display moments only: the hero headline, stat glyphs, the headline on the auth video panel, dashboard page titles (the `h1` of a page), the landing page's section headlines and step numbers, and the agent name in the widget header. Never for labels, eyebrows, body text, buttons or anything small. It loses legibility below about 18px and would turn every label into noise. Never use it for body text, buttons, or anything in the dashboard or widget.
+- Geist Pixel is for display moments only: the hero headline, stat glyphs, the headline on the auth video panel, dashboard page titles (the `h1` of a page), the landing page's section headlines and step numbers, docs page titles, and the agent name in the widget header. Never for labels, eyebrows, body text, buttons or anything small. It loses legibility below about 18px and would turn every label into noise. Never use it for body text, buttons, or anything in the dashboard or widget.
 - The headline is solid white. No gradients, shimmer, or scan effects.
 - Headline lines are fixed (`whitespace-nowrap`, one `<span>` per line). Keep each line short enough to fit at 375px.
 - Sentence case for all copy, including headlines, buttons and labels. **Never** use uppercase labels with wide letter-spacing (see `AGENTS.md`).
@@ -234,6 +234,15 @@ The trust row is an `AvatarGroup` of `Avatar`s, each an `ink` ring (1px `ink-lin
 - Color still comes from the video: `Dusk` is a still of it, used behind the showcase and the closing call to action. Never put text on its bright upper half.
 - The only motion is the showcase conversation (`animate-message`), which plays once in view and again when a scenario is picked. Sections don't animate in.
 - Prices in `story-content.ts` must match the plans in Kinde.
+
+### Docs (`app/docs/`, `components/docs/`)
+
+Public pages laid out like shadcn's own docs: a sticky top bar with search (Ctrl K), page links on the left, a 680px article, and "On this page" on the right from `xl` up (a collapsible under the title below that). Light and dark, on the standard tokens. Only the page title uses Geist Pixel, and the introduction is the only page with the `Dusk` artwork.
+
+- Each page is a `Doc` in `components/docs/content/`, and `content/index.ts` sets the order. The menu, search, "On this page" and previous/next links all come from that data, so a new page needs nothing else.
+- A string in a page's body is a paragraph and takes `code`, **bold** and [links]. Everything else comes from `blocks.tsx`, which composes shadcn components: `Steps`, `Note`, `DataTable`, `Snippet`, `LinkCards`, `Answers` and `Flow` (diagrams).
+- Code is highlighted on the server.
+- Only document what works today. When the widget, plans or roles change, change the docs in the same commit.
 
 ### Auth shell (`app/auth/layout.tsx`, `components/auth/`)
 
