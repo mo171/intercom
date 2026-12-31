@@ -1,34 +1,44 @@
 import operator
+from collections.abc import Sequence
 from typing import Annotated, Literal, TypedDict
 
 from langchain_core.documents import Document
-from langchain_core.messages import BaseMessage
 
+from app.generation.generator import Kind
+from app.generation.prompts import Persona, Turn
 from app.store.scope import Scope
+
+# The four ways a message can end. The website uses the same words.
+Outcome = Literal["answered", "small_talk", "declined", "handoff"]
+Reason = Literal["visitor_requested", "no_relevant_knowledge", "low_confidence",
+                 "ai_reply_limit"]
 
 
 class ChatState(TypedDict, total=False):
     """What the steps share. A node returns only the keys it changes; LangGraph merges them."""
 
     # ---- from the caller ----
-    question: str
-    history: list[BaseMessage]  # earlier turns of the conversation
+    message: str
+    history: Sequence[Turn]  # earlier messages, with their real senders
+    persona: Persona  # the agent's and the business's name
     scope: Scope  # what may be searched: a workspace, and groups inside it
+    can_answer: bool  # False: the plan's AI replies are used up
+    markers: bool  # show [1] in the text
 
     # ---- filled along the way ----
-    guard: dict  # "guard_input": {"blocked": None or "injection"..., "reason", "by"}
-    route: Literal["documents", "chat", "blocked"]
-    search_question: str  # "transform": the question, made standalone
-    queries: list[str]  # "transform" (or "retry"): what to search for
-    attempts: int  # "retrieve": how many times the documents were searched
-    documents: list[Document]  # the passages
-    grade: dict  # "grade": {"relevant": 1, "total": 4, "reason": "..."}
+    kind: Kind  # "understand"
+    questions: list[str]  # "understand": what the visitor asks, each one standalone
+    searches: Annotated[list[str], operator.add]  # everything that was searched for
+    next_search: str  # "choose": another query, when nothing helped
+    candidates: list[Document]  # "search": what was found
+    documents: list[Document]  # "choose": the passages that help, best first
 
     # ---- the result ----
-    answer: str
-    answerable: bool  # False when the passages don't contain the answer
-    citations: list[dict]  # passage, source, quote, verified
-    model: str  # the model that wrote the answer
-    warnings: list[str]  # "guard_output": what it took out, and grounding problems
+    outcome: Outcome
+    reason: Reason | None  # why it goes to a person
+    detail: str  # the same in words, for the team: never shown to the visitor
+    text: str
+    citations: list[dict]  # number (as shown in the text), passage, quote
+    model: str
     # A reducer: a node returns only its new lines, and LangGraph appends them.
     actions: Annotated[list[str], operator.add]  # what happened, step by step

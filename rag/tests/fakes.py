@@ -15,6 +15,7 @@ A fake is only useful if it behaves like the real thing on what your code relies
 tests/test_contracts.py runs the SAME checks on a fake and on the real provider.
 """
 
+import asyncio
 import hashlib
 import json
 import math
@@ -26,11 +27,12 @@ from uuid import UUID
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.retrievers import BaseRetriever
 from pydantic import Field
 
+from app.generation.prompts import Persona
 from app.ingestion.indexer import Indexer
 from app.retrieval.retriever import ScopedRetriever
 from app.store.files import StoredFile
@@ -40,15 +42,22 @@ from app.store.memory import MemoryStore
 # ---------------------------------------------------------------
 # What an LLM replies, written the way the app expects it
 # ---------------------------------------------------------------
-def answer_json(answer: str, *citations: tuple[int, str], answerable: bool = True) -> str:
-    """A RagAnswer as JSON: answer_json("24 days [1].", (1, "24 days"))."""
-    return json.dumps({"answerable": answerable, "answer": answer,
-                       "citations": [{"passage": n, "quote": q} for n, q in citations]})
+def understood_json(*questions: str, kind: str = "support_question", reply: str = "") -> str:
+    """The first call's reply: understood_json("How long are returns?")."""
+    return json.dumps({"kind": kind, "questions": list(questions), "reply": reply})
 
 
-def grades_json(*relevant: int, reason: str = "checked") -> str:
-    """The grader's reply (Section 9): which passages help."""
-    return json.dumps({"reason": reason, "relevant": list(relevant)})
+def choice_json(*numbers: int, search_again: str = "", score: int = 9) -> str:
+    """Which passages help, best first: choice_json(2, 1)."""
+    return json.dumps({"helpful": [{"number": n, "score": score} for n in numbers],
+                       "search_again": search_again})
+
+
+def answer_json(answer: str, *quotes: tuple[int, str], missing: str = "") -> str:
+    """The answer form: answer_json("24 days [1].", (1, "24 days")). With `missing`, a refusal."""
+    return json.dumps({"quotes": [{"passage": n, "quote": q} for n, q in quotes],
+                       "missing": missing, "can_answer": not missing,
+                       "answer": "" if missing else answer}, ensure_ascii=False)
 
 
 def tool_call(name: str, call_id: str = "c1", **args) -> AIMessage:
@@ -71,6 +80,9 @@ def message_text(messages: list[BaseMessage]) -> str:
     return "\n".join(f"{m.type}: {m.content}" for m in messages)
 
 
+PIECE = 7  # characters per streamed chunk
+
+
 class ScriptedLLM(BaseChatModel):
     """Replies with `replies`, one per call, in order, and records every call.
 
@@ -83,15 +95,14 @@ class ScriptedLLM(BaseChatModel):
     the first one, silently. A graph that calls the model one time too many then gets a
     wrong reply instead of a failed test. This one fails, and says what it was asked.
 
-    Like the other fakes, it has no structured output (NotImplementedError), so the app
-    falls back to its lenient text parsers: the JSON replies above.
+    Streamed, a reply arrives a few characters at a time, as a real one does.
     """
 
     replies: list[Any]
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     tools: list = Field(default_factory=list)  # what bind_tools was given (the agent)
 
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+    def _next(self, messages) -> AIMessage:
         if len(self.calls) >= len(self.replies):
             raise OutOfReplies(
                 f"call {len(self.calls) + 1}, but the script has {len(self.replies)} "
@@ -100,8 +111,17 @@ class ScriptedLLM(BaseChatModel):
         reply = self.replies[len(self.calls) - 1]
         if isinstance(reply, BaseException):
             raise reply
-        message = reply if isinstance(reply, AIMessage) else AIMessage(str(reply))
-        return ChatResult(generations=[ChatGeneration(message=message)])
+        return reply if isinstance(reply, AIMessage) else AIMessage(str(reply))
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=self._next(messages))])
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        reply = self._next(messages)
+        for start in range(0, len(reply.text), PIECE):
+            yield ChatGenerationChunk(message=AIMessageChunk(reply.text[start:start + PIECE]))
+        yield ChatGenerationChunk(message=AIMessageChunk(  # the usage comes last
+            "", usage_metadata=reply.usage_metadata, response_metadata=reply.response_metadata))
 
     def bind_tools(self, tools, **kwargs):
         self.tools = list(tools)
@@ -133,7 +153,7 @@ class RuleLLM(BaseChatModel):
     """
 
     rules: list[tuple[str, str]]
-    default: str = answer_json("Here is what I found.")
+    default: str = ""
     calls: int = 0
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs) -> ChatResult:
@@ -221,6 +241,9 @@ class FixedRetriever(BaseRetriever):
         self.queries.append(query)
         return self.documents
 
+    async def _aget_relevant_documents(self, query, *, run_manager, scope=None):
+        return self._get_relevant_documents(query, run_manager=run_manager, scope=scope)
+
 
 def passages(*texts: str, source: str = "handbook.md", section: str = "Leave") -> list[Document]:
     return [Document(t, metadata={"source": source, "section": section}) for t in texts]
@@ -260,3 +283,25 @@ def provider_error(code: int, status: str) -> Exception:
     wrapped = RuntimeError("Error calling model")
     wrapped.__cause__ = cause
     return wrapped
+
+
+# ---------------------------------------------------------------
+# The whole flow
+# ---------------------------------------------------------------
+PERSONA = Persona("Ava", "Lumen Lamps")
+
+
+def run_graph(graph, message: str, **state) -> tuple[dict, list[dict]]:
+    """One message through the graph: (the final state, the events a website would stream)."""
+    async def run():
+        final, events = {}, []
+        async for mode, data in graph.astream(
+                {"message": message, "persona": PERSONA, **state},
+                stream_mode=["custom", "values"]):
+            if mode == "values":
+                final = data
+            else:
+                events.append(data)
+        return final, events
+
+    return asyncio.run(run())

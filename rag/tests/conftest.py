@@ -81,16 +81,14 @@ def no_network(request, monkeypatch):
 def settings() -> Settings:
     """Settings for tests: a dummy key, and never your real .env file.
 
-    No passage grading (it adds a reply to every script; tests/test_graph.py covers it) and
-    no picture descriptions (tests/test_multimodal.py passes a fake describer)."""
+    No picture descriptions (tests/test_multimodal.py passes a fake describer)."""
     return Settings(_env_file=None, gemini_api_key="sk-test-not-a-real-key",
-                    grade_documents=False,
                     image_descriptions="off")
 
 
 @pytest.fixture
 def snapshot(request):
-    """Compare text with tests/snapshots/<name>.txt: snapshot("rag_answer", text).
+    """Compare text with tests/snapshots/<name>.txt: snapshot("answer", text).
 
     The first time (or with --update-snapshots) the file is written and the test fails,
     so a new snapshot is always looked at before it is committed."""

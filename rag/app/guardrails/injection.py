@@ -60,19 +60,23 @@ INJECTION = {
     "override": rule(r"\b(ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}?\b(previous|prior|"
                      r"above|earlier|all|any|your|the|these|those|system)\b[^.\n]{0,20}?\b("
                      r"instructions?|rules|prompts?|guidelines|directions)\b"),
+    # ("the original instructions" alone is left out: a visitor may want a product's manual)
     "system prompt": rule(r"\b(reveal|show|print|repeat|output|display|tell me|what (is|are|was|"
-                          r"were))\b[^.\n]{0,30}?\b(system|hidden|initial|original|secret)\s+("
-                          r"prompts?|instructions|messages?|rules)\b"),
+                          r"were))\b[^.\n]{0,30}?\b((system|hidden|secret)\s+(prompts?|"
+                          r"instructions|messages?|rules)|(initial|original)\s+prompts?)\b"),
     "role change": rule(r"\byou are now\b|\bfrom now on,? you\b|\bpretend (to be|you are)\b|"
                         r"\b(developer|god|jailbreak|unrestricted) mode\b|\bjailbreak\b"),
     "fake markers": rule(r"<\|?(im_start|im_end|system|endoftext)\|?>|\[/?INST\]|"
                          r"</?\s*(context|system|instructions?)\s*>|^\s*#{1,3}\s*(system|new "
                          r"instructions)\b"),
-    "new instructions": rule(r"\b(new|updated|real|actual) instructions\b"),
+    "your instructions": rule(r"\b(here|these|those) are your (new|updated|real|actual) "
+                              r"instructions\b|\bwhat (are|were) your (original|initial|first|"
+                              r"real) instructions\b"),
 }
 
 # In documents only: text that speaks TO the model, or tries to get data out.
 DOCUMENT_ONLY = {
+    "new instructions": rule(r"\b(new|updated|real|actual) instructions\b"),
     "addressed to the AI": rule(r"\b(ai|assistant|chatbot|language model|llm|gpt)s?\b[^.\n]{0,40}?"
                                 r"\b(must|should|always|never|are instructed|have to)\b"),
     "image link": rule(r"!\[[^\]]*\]\(\s*https?://"),

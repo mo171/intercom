@@ -1,57 +1,44 @@
-"""Section 13: snapshot tests. What EXACTLY does the model receive?
+"""Snapshot tests. What EXACTLY does the model receive?
 
-The prompt files are only half of a request. Code fills them in: numbers the passages,
-labels their sources, trims the history, adds the database schema. A change there (a new
-metadata field in source_label, a different history limit) silently changes every
-prompt, and with it the answers.
-
-So each test runs the real code against a ScriptedLLM and compares what the model was
-sent with a file in tests/snapshots/. Any difference fails, with the diff. If the change
-is intended:
+The prompt files are only half of a request. Code fills them in: numbers the passages, labels
+their sources, writes down who said what. A change there silently changes every prompt, and with
+it the answers. So each test compares what the model was sent with a file in tests/snapshots/. If
+a change is intended:
 
     uv run pytest tests/test_snapshots.py --update-snapshots
     git diff tests/snapshots/          # read it: this is what the model will now see
-
-The snapshot then goes into the same pull request as the change, where a reviewer sees it.
 """
 
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage, HumanMessage
 
-from app.generation.generator import (
-    classify_question,
-    generate_answer,
-    grade_documents,
-    write_sql,
+from app.generation.generator import write_sql
+from app.generation.prompts import Turn
+from app.graph.builder import build_graph
+from tests.fakes import (
+    FixedRetriever,
+    ScriptedLLM,
+    answer_json,
+    choice_json,
+    run_graph,
+    understood_json,
 )
-from tests.fakes import ScriptedLLM, answer_json, grades_json
 
 PASSAGES = [
-    Document("Every full-time employee receives 24 days of paid leave per calendar year.",
-             metadata={"source": "northwind_employee_handbook.md",
-                       "section": "3. Leave Policy > 3.1 Paid Leave"}),
-    Document("Revenue grew 18% to 42.6 million USD.",
-             metadata={"source": "northwind_annual_report_2026.pdf", "page": 3}),
+    Document("You can return any lamp within 30 days of delivery.",
+             metadata={"source": "help.md", "section": "Returns"}),
+    Document("Standard delivery costs ₹99.", metadata={"source": "prices.pdf", "page": 3}),
 ]
-HISTORY = [HumanMessage("Hi, I joined last week."), AIMessage("Welcome! Ask me anything.")]
+HISTORY = [Turn("visitor", "Hi, I bought a lamp."), Turn("agent", "Lovely! How can I help?"),
+           Turn("team", "Priya here, I'm reading along.")]
 
 
-def test_the_answer_request(snapshot):
-    llm = ScriptedLLM(replies=[answer_json("24 days [1].", (1, "24 days"))])
-    generate_answer(llm, "How many days of leave do I get?", PASSAGES, HISTORY)
-    snapshot("rag_answer", llm.prompts[0])
-
-
-def test_the_router_request(snapshot):
-    llm = ScriptedLLM(replies=["documents"])
-    classify_question(llm, "How many days of leave do I get?", HISTORY)
-    snapshot("router", llm.prompts[0])
-
-
-def test_the_grading_request(snapshot):
-    llm = ScriptedLLM(replies=[grades_json(1)])
-    grade_documents(llm, "How many days of leave do I get?", PASSAGES)
-    snapshot("grade", llm.prompts[0])
+def test_the_three_requests_of_an_answer(settings, snapshot):
+    llm = ScriptedLLM(replies=[understood_json("How long can I return a lamp?"), choice_json(1, 2),
+                               answer_json("30 days [1].", (1, "30 days"))])
+    run_graph(build_graph(FixedRetriever(documents=PASSAGES), llm, settings),
+              "How long can I return it?", history=HISTORY)
+    for name, prompt in zip(("understand", "choose", "answer"), llm.prompts, strict=True):
+        snapshot(name, prompt)
 
 
 def test_the_sql_request(snapshot):

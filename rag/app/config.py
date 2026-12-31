@@ -70,16 +70,13 @@ class Settings(BaseSettings):
     vision_model: str = ""  # the model that reads images. Empty = LLM_MODEL
 
     # ---- Answering ----
-    top_k: int = 4  # chunks that finally reach the LLM
-    fetch_k: int = 20  # candidates per search (by meaning and by keywords), before reranking
-    reranker: Literal["none", "llm"] = "llm"  # "llm": the model scores the candidates
-    # With RERANKER=llm: if even the best chunk scores below this (0-10), the answer is
-    # "I don't know", without asking the LLM to write one.
-    min_relevance: float = 3.0
-    # Check the passages before answering (one LLM call). None relevant → search again with
-    # another query, at most MAX_RETRIES times.
-    grade_documents: bool = True
-    max_retries: int = 1
+    fetch_k: int = 20  # candidates per message, found by meaning and by keywords
+    top_k: int = 6  # passages the answer may be written from
+    min_relevance: float = 4.0  # 0 to 10: a passage scored lower doesn't help
+    max_retries: int = 1  # nothing helps: search again with other words, this many times
+    # A step that takes longer fails, and the website hands the visitor to a person.
+    step_timeout_seconds: float = 12.0  # understand, search, choose: each
+    answer_timeout_seconds: float = 30.0
 
     # ---- Who may call ----
     # The website's public keys, "<id>:<public>", separated by commas. Every request needs a
@@ -90,22 +87,12 @@ class Settings(BaseSettings):
     judge_model: str = ""  # grades the answers in evals/. Empty = LLM_MODEL
 
     # ---- Guardrails ----
-    # The input guard checks each question before anything else runs:
-    #   rules  free regexes: "ignore your instructions", "show me your system prompt"...
-    #   llm    the rules, then a classifier prompt for what words can't catch
-    input_guard: Literal["off", "rules", "llm"] = "rules"
     # Documents are untrusted too. At ingestion every chunk is scanned for instructions
     # aimed at the model: "flag" keeps it with a warning, "drop" doesn't store it.
     scan_documents: Literal["off", "flag", "drop"] = "flag"
-    # The output guard, on every answer: redact secrets and personal data, remove images
-    # and links that could leak data, and check the answer against the passages.
-    output_guard: bool = True
-    # Email and phone are off by default: documents list office contacts.
+    # Found in an answer, these stop it. Email and phone are not on the list: documents hold
+    # the business's own contacts, and an answer may only repeat what a passage says.
     redact: list[str] = ["card", "ssn", "iban", "secret"]
-    allowed_link_domains: list[str] = []  # links to other sites are removed from answers
-    # Every number in the answer must be in a passage, and an answer needs at least one
-    # verified citation. warn: say so with the answer. block: "I don't know" instead.
-    grounding_check: Literal["off", "warn", "block"] = "warn"
 
     # ---- Logs ----
     log_format: Literal["text", "json"] = "text"  # json: what a log platform reads

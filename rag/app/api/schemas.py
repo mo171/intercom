@@ -1,16 +1,9 @@
 """
 The API's contract: every request body and every response, as Pydantic models.
 
-FastAPI uses these models three ways:
-
-    1. Validate what comes in: a bad request never reaches our code. FastAPI answers
-       422 with the reason (see errors.py for the shape of that answer).
-    2. Shape what goes out: response_model drops anything not declared here, so an
-       internal field can't leak by accident.
-    3. Document it: the OpenAPI page at /docs is generated from these classes.
-
-Changing a field here changes the contract. Clients (the UI in Section 7, scripts,
-other teams) depend on it, so add fields freely but rename or remove them with care.
+A bad request never reaches our code: FastAPI answers 422 with the reason (errors.py has the
+shape). The website depends on these classes, so add fields freely, but rename or remove them
+with care.
 """
 
 from typing import Literal
@@ -18,49 +11,56 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.generation.generator import Kind
+from app.generation.prompts import Sender
+from app.graph.state import Outcome, Reason
+
 
 # ---------------------------------------------------------------
-# POST /chat and POST /chat/stream
+# POST /v1/answer
 # ---------------------------------------------------------------
 class Message(BaseModel):
-    """One earlier turn of the conversation."""
+    """One earlier message, with its real sender."""
 
-    role: Literal["user", "assistant"]
-    content: str = Field(max_length=20_000)
+    model_config = ConfigDict(extra="forbid")
+
+    sender: Sender
+    text: str = Field(max_length=20_000)
 
 
-class ChatRequest(BaseModel):
-    """One question, with the conversation so far: the server remembers nothing."""
+class AnswerRequest(BaseModel):
+    """One visitor message, with the conversation before it: the server remembers nothing."""
 
     # An unknown field is an error, not ignored: {"workspace_id": ...} chooses nothing here
     model_config = ConfigDict(extra="forbid")
 
-    message: str = Field(min_length=1, max_length=4_000, examples=["How many days of PTO?"])
-    history: list[Message] = Field(default_factory=list, max_length=50)
+    message: str = Field(min_length=1, max_length=8_000)
+    history: list[Message] = Field(default=[], max_length=50,
+                                   description="Oldest first, without the message itself")
+    agent_name: str = Field(min_length=1, max_length=120)
+    business_name: str = Field(min_length=1, max_length=120)
+    can_answer: bool = Field(True, description="False: the plan's AI replies are used up. Small "
+                                               "talk still works, questions go to a person")
+    citations: bool = Field(False, description="Put [1] markers in the text")
 
 
 class CitationOut(BaseModel):
-    passage: int = Field(description="Which source the quote comes from: sources[passage-1]")
-    source: str = Field(examples=["northwind_employee_handbook.md — Leave > Annual leave"])
-    quote: str
-    verified: bool | None = Field(description="True: the quote is in the passage. "
-                                              "False: it is not. None: no quote given")
+    number: int = Field(description="The [1] in the text, when markers are on")
+    passage: int = Field(description="Which of `passages` it comes from (their number)")
+    quote: str = Field(description="Copied from the passage, and checked")
 
 
-class SourceOut(BaseModel):
-    """One passage the answer was written from."""
+class PassageOut(BaseModel):
+    """A passage the answer was, or would have been, written from."""
 
-    number: int = Field(description="The [n] used in the answer and in citations")
-    source: str = Field(examples=["northwind_employee_handbook.md"])
-    label: str = Field(examples=["northwind_employee_handbook.md — Leave > Annual leave"])
+    number: int
+    chunk_id: str | None
+    source_id: str | None
+    source: str = Field(description="The source's name")
     section: str | None = None
-    page: int | None = Field(None, description="1-based page number (PDF)")
-    text: str = Field("", description="The passage itself, as the LLM saw it")
-    relevance: float | None = Field(None, description="The reranker's score, if it ran")
-    content_type: Literal["text", "table", "image"] = Field(
-        "text", description="Section 10: a passage of text, a table, or an image's description")
-    suspicious: str | None = Field(None, description="Section 14: why the ingestion scan "
-                                   "flagged this passage (instructions aimed at an AI)")
+    page: int | None = Field(None, description="Counted from 1")
+    content_type: Literal["text", "table", "image"] = "text"
+    relevance: float | None = Field(None, description="0 to 1")
 
 
 class StepOut(BaseModel):
@@ -69,44 +69,36 @@ class StepOut(BaseModel):
 
 
 class UsageOut(BaseModel):
-    """Section 15: what this answer cost, and where the time went."""
+    """What this took. The embedding of the question is not counted."""
 
-    latency_ms: float = Field(description="The whole graph, start to end")
+    latency_ms: float
+    first_text_ms: float | None = Field(None, description="Until the visitor could read a word")
     model_calls: int
     input_tokens: int
     output_tokens: int
-    cached_tokens: int = Field(0, description="Input tokens billed at the cached price")
-    cost_usd: float = Field(description="From the price table (app/usage/prices.py); the "
-                                        "embedding of the question is not counted")
-    models: dict[str, float] = Field({}, description="Cost per model")
-    steps: list[StepOut] = Field([], description="Each node's time, in the order they ended")
+    cost_usd: float = Field(description="At paid prices (app/usage/prices.py)")
+    steps: list[StepOut]
 
 
-class ChatResponse(BaseModel):
-    answer: str
-    route: Literal["chat", "documents", "database", "web", "agent", "blocked"] = Field(
-        description="chat: answered directly · documents / database / web: where the "
-                    "router looked · agent: the agent chose its tools (Section 9) · "
-                    "blocked: the input guard refused the message (Section 14)")
-    answerable: bool = Field(description="False: the documents don't contain the answer")
-    citations: list[CitationOut] = []
-    sources: list[SourceOut] = []
-    queries: list[str] = Field([], description="What was searched for, after the transform")
-    actions: list[str] = Field([], description="Section 9: what the graph did, step by step",
-                               examples=[["route → documents", "grade → 0 of 4 passages "
-                                          "relevant", "retry → new query \"...\""]])
-    # Section 14: guardrails
-    warnings: list[str] = Field([], description="What the output guard took out, and "
-                                "grounding problems (numbers not in the passages...)")
-    blocked: Literal["injection", "harmful", "private_data"] | None = Field(
-        None, description="Why the input guard refused the message (route = blocked)")
-    model: str | None = Field(None, description="The model that wrote the answer")
-    usage: UsageOut | None = None
-    request_id: str | None = Field(None, description="This answer's id, also in the logs")
+class AnswerDone(BaseModel):
+    """How the message ended."""
+
+    outcome: Outcome
+    reason: Reason | None = Field(None, description="Why a person takes over")
+    detail: str = Field("", description="The same in words, for the team. Never for the visitor")
+    kind: Kind = Field(description="What the message was")
+    text: str = Field("", description="The whole reply. Empty for a handoff")
+    citations: list[CitationOut] = Field([], description="Always sent, also with markers off")
+    passages: list[PassageOut] = []
+    searches: list[str] = Field([], description="What was searched for")
+    actions: list[str] = Field([], description="What happened, step by step")
+    model: str | None = None
+    usage: UsageOut
+    request_id: str = Field(description="From the pass. Also in the logs")
 
 
 # ---------------------------------------------------------------
-# POST /ingest
+# POST /v1/ingest
 # ---------------------------------------------------------------
 class IngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")  # {"workspace_id": ...} is an error, not ignored

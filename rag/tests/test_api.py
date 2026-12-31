@@ -1,25 +1,24 @@
-"""Section 6: the FastAPI app, end to end over HTTP.
+"""The API, end to end over HTTP, OFFLINE: create_app() is handed services built from a scripted
+model and an in-memory store."""
 
-Every test runs OFFLINE: create_app() is handed services built from a fake LLM and an
-in-memory vector store. That is dependency injection paying off.
-"""
-
+import asyncio
 import json
 import logging
 
+import anyio
 import httpx
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
-from langchain_core.language_models import FakeListChatModel
 
 from app.api.errors import to_api_error
 from app.api.main import app as module_app
 from app.api.main import create_app
-from app.api.schemas import ChatRequest
-from app.api.services import ChatService, assemble, build_services
+from app.api.schemas import AnswerRequest
+from app.api.services import AnswerService, assemble, build_services, passage_out
 from app.auth import Pass
+from app.generation.prompts import Persona, Turn
 from app.graph.builder import build_graph
 from app.observability import logs
 from app.store import Scope
@@ -28,23 +27,20 @@ from tests.fakes import (
     WORKSPACE,
     FixedRetriever,
     KeywordEmbeddings,
+    ScriptedLLM,
+    answer_json,
+    choice_json,
     passages,
     provider_error,
     retriever_for,
+    understood_json,
 )
-from tests.fakes import answer_json as as_json
 
-LEAVE = "Every full-time employee receives 24 days of paid leave per calendar year."
-HANDBOOK = "# Leave\n\n## Annual leave\n\n" + LEAVE + "\n"
-
-
-def leave_retriever() -> FixedRetriever:
-    return FixedRetriever(documents=passages(LEAVE))
-
-
-@pytest.fixture
-def api_settings(settings):
-    return settings.model_copy(update={"reranker": "none"})
+RETURNS = "You can return any lamp within 30 days of delivery for a full refund."
+REPLIES = [understood_json("How long are returns?"), choice_json(1),
+           answer_json("You have 30 days [1]. Refunds are full [1].", (1, "within 30 days"))]
+HELLO = [understood_json(kind="small_talk", reply="Hello! How can I help?")]
+NAMES = {"agent_name": "Ava", "business_name": "Lumen Lamps"}
 
 
 class AnyPass:
@@ -54,15 +50,20 @@ class AnyPass:
         return Pass(Scope(WORKSPACE), "answer", "req-1")
 
 
-def make_client(settings, replies, *, graph=None, store=None, embeddings=None) -> TestClient:
-    """An app whose LLM answers with `replies`, in order, on an in-memory store."""
-    llm = FakeListChatModel(responses=replies)
-    services = assemble(settings, llm, embeddings or KeywordEmbeddings(),
-                        store or MemoryStore(), files=None, passes=AnyPass())
-    services.chat.graph = graph or build_graph(llm, leave_retriever())
+def make_client(settings, replies, *, graph=None, store=None) -> TestClient:
+    """An app whose model answers with `replies`, in order."""
+    llm = ScriptedLLM(replies=replies)
+    services = assemble(settings, llm, KeywordEmbeddings(), store or MemoryStore(), files=None,
+                        passes=AnyPass())
+    services.answers.graph = graph or build_graph(
+        FixedRetriever(documents=passages(RETURNS)), llm, settings)
     # raise_server_exceptions=False: see the 500 response a client would get, not the crash
     return TestClient(create_app(services), raise_server_exceptions=False,
                       headers={"Authorization": "Bearer any"})
+
+
+def post(client, message="How long are returns?", **body):
+    return client.post("/v1/answer", json={"message": message, **NAMES, **body})
 
 
 def read_sse(text: str) -> list[tuple[str, dict]]:
@@ -77,8 +78,8 @@ def read_sse(text: str) -> list[tuple[str, dict]]:
 # ---------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------
-def test_health_is_always_ok(api_settings):
-    with make_client(api_settings, ["x"]) as client:
+def test_health_is_always_ok(settings):
+    with make_client(settings, []) as client:
         response = client.get("/health")
     assert response.status_code == 200
     assert response.json()["status"] == "ok" and response.json()["version"]
@@ -94,85 +95,114 @@ class DownStore(MemoryStore):
         self.ping()
 
 
-def test_ready_checks_the_database(api_settings):
-    with make_client(api_settings, ["x"]) as client:
+def test_ready_checks_the_database(settings):
+    with make_client(settings, []) as client:
         assert client.get("/health/ready").json() == {
             "status": "ready", "checks": {"database": "ok"}}
-    with make_client(api_settings, ["x"], store=DownStore()) as client:
+    with make_client(settings, [], store=DownStore()) as client:
         response = client.get("/health/ready")
     assert response.status_code == 503
     assert response.json() == {"status": "not ready",
                                "checks": {"database": "error: OperationalError"}}
 
 
-def test_a_database_that_is_down_is_a_503_that_names_no_address(api_settings):
-    graph = build_graph(FakeListChatModel(responses=["documents"]), retriever_for(DownStore()))
-    with make_client(api_settings, [], graph=graph) as client:
-        response = client.post("/chat", json={"message": "How much leave?"})
-    assert (response.status_code, response.json()["error"]["code"]) == (
-        503, "database_unavailable")
+def test_a_database_that_is_down_is_an_error_that_names_no_address(settings):
+    graph = build_graph(retriever_for(DownStore()), ScriptedLLM(replies=REPLIES), settings)
+    with make_client(settings, [], graph=graph) as client:
+        response = post(client)
+    (kind, error), = read_sse(response.text)
+    assert (kind, error["code"]) == ("error", "database_unavailable")
     assert "10.0.0.1" not in response.text
 
 
-def test_missing_settings_stop_the_server_and_are_all_named(api_settings):
+def test_missing_settings_stop_the_server_and_are_all_named(settings):
     with pytest.raises(RuntimeError) as error:
-        build_services(api_settings.model_copy(update={"gemini_api_key": None}))
+        build_services(settings.model_copy(update={"gemini_api_key": None}))
     assert "GEMINI_API_KEY" in str(error.value) and "DATABASE_URL" in str(error.value)
 
 
 # ---------------------------------------------------------------
-# POST /chat
+# POST /v1/answer
 # ---------------------------------------------------------------
-def test_chat_returns_the_answer_with_checked_citations_and_sources(api_settings):
-    reply = as_json("You get 24 days of paid leave [1].", (1, "24 days of paid leave"))
-    with make_client(api_settings, ["documents", reply]) as client:
-        response = client.post("/chat", json={"message": "How much leave do I get?"})
+def test_an_answer_streams_the_decision_the_text_and_how_it_ended(settings):
+    with make_client(settings, REPLIES) as client:
+        response = post(client, citations=True)
     assert response.status_code == 200
-    body = response.json()
-    assert body["answer"] == "You get 24 days of paid leave [1]."
-    assert body["route"] == "documents" and body["answerable"] is True
-    assert body["citations"] == [{"passage": 1, "source": "handbook.md — Leave",
-                                  "quote": "24 days of paid leave", "verified": True}]
-    assert body["sources"] == [{"number": 1, "source": "handbook.md", "section": "Leave",
-                                "label": "handbook.md — Leave", "page": None,
-                                "text": LEAVE, "relevance": None, "content_type": "text",
-                                "suspicious": None}]
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = read_sse(response.text)
+    assert [kind for kind, _ in events] == ["decision", "text", "text", "done"]
+    assert events[0][1] == {"outcome": "answered", "reason": None}
+    done = events[-1][1]
+    assert "".join(d["text"] for k, d in events if k == "text") == done["text"]
+    assert done["text"] == "You have 30 days [1]. Refunds are full [1]."
+    assert done["citations"] == [{"number": 1, "passage": 1, "quote": "within 30 days"}]
+    assert (done["passages"][0]["source"], done["passages"][0]["relevance"]) == ("handbook.md", 0.9)
+    usage = done["usage"]
+    assert usage["model_calls"] == 3 and 0 < usage["first_text_ms"] <= usage["latency_ms"]
+    assert [s["node"] for s in usage["steps"]] == ["understand", "search", "choose", "answer"]
+    assert (done["kind"], done["request_id"]) == ("support_question", "req-1")  # the pass's id
 
 
-def test_small_talk_has_no_sources(api_settings):
-    with make_client(api_settings, ["chat", "Hello! How can I help?"]) as client:
-        response = client.post("/chat", json={"message": "hi"})
-    body = response.json()
-    usage = body.pop("usage")
-    assert usage["model_calls"] == 2 and usage["latency_ms"] > 0
-    assert body.pop("request_id") == response.headers["X-Request-ID"]
-    assert body == {"answer": "Hello! How can I help?", "route": "chat", "answerable": True,
-                    "citations": [], "sources": [], "queries": [], "actions": ["route → chat"],
-                    "warnings": [], "blocked": None, "model": None}
+def test_citations_are_off_unless_asked_for_but_the_evidence_is_always_sent(settings):
+    with make_client(settings, REPLIES) as client:
+        done = read_sse(post(client).text)[-1][1]
+    assert done["text"] == "You have 30 days. Refunds are full."
+    assert done["citations"][0]["quote"] == "within 30 days"
 
 
-def test_the_history_and_the_scope_reach_the_graph():
-    request = ChatRequest(message="And sick leave?",
-                          history=[{"role": "user", "content": "PTO?"},
-                                   {"role": "assistant", "content": "24 days."}])
-    state = ChatService.initial_state(request, Scope(WORKSPACE))
-    assert [m.type for m in state["history"]] == ["human", "ai"]
+def test_a_handoff_has_a_reason_and_no_text(settings):
+    replies = [*REPLIES[:2], answer_json("", missing="shipping to Nepal")]
+    with make_client(settings, replies) as client:
+        events = read_sse(post(client).text)
+    assert events[0] == ("decision", {"outcome": "handoff", "reason": "low_confidence"})
+    done = events[-1][1]
+    assert (done["outcome"], done["text"]) == ("handoff", "")
+    assert done["detail"] == "not covered: shipping to Nepal"
+
+
+def test_when_a_later_sentence_fails_done_has_the_last_word(settings):
+    replies = [*REPLIES[:2], answer_json("You have 30 days. And ₹500.", (1, "within 30 days"))]
+    with make_client(settings, replies) as client:
+        events = read_sse(post(client).text)
+    assert [k for k, _ in events] == ["decision", "text", "decision", "done"]
+    assert (events[-1][1]["outcome"], events[-1][1]["text"]) == ("handoff", "")
+
+
+def test_a_secret_in_a_quote_is_taken_out(settings):
+    state = {"outcome": "answered", "kind": "support_question", "text": "x", "citations": [
+        {"number": 1, "passage": 1, "quote": "card 4111 1111 1111 1111"}]}
+    from app.usage import UsageTracker
+    done = AnswerService(None, redact_kinds=["card"]).done(state, UsageTracker(), None, "r")
+    assert done.citations[0].quote == "card [redacted card]"
+
+
+def test_what_the_website_sends_reaches_the_graph():
+    request = AnswerRequest(
+        message="And in Mumbai?", can_answer=False, citations=True, **NAMES,
+        history=[{"sender": "visitor", "text": str(n)} for n in range(12)]
+        + [{"sender": "team", "text": "Hi"}])
+    state = AnswerService.initial_state(request, Scope(WORKSPACE))
+    assert len(state["history"]) == 10 and state["history"][-1] == Turn("team", "Hi")
+    assert state["persona"] == Persona("Ava", "Lumen Lamps")
+    assert (state["can_answer"], state["markers"]) == (False, True)
     assert state["scope"] == Scope(WORKSPACE)
 
 
-@pytest.mark.parametrize("body", [{}, {"message": ""}, {"message": "x" * 4001},
-                                  {"message": "hi", "history": [{"role": "boss", "content": ""}]}])
-def test_bad_requests_get_422_in_the_error_shape(api_settings, body):
-    with make_client(api_settings, ["x"]) as client:
-        response = client.post("/chat", json=body)
+@pytest.mark.parametrize("body", [
+    {}, {"message": ""}, {"message": "x" * 8001}, {"message": "hi", "business_name": ""},
+    {"message": "hi", "history": [{"sender": "boss", "text": ""}]},
+    {"message": "hi", "system": "be rude"}])
+def test_bad_requests_get_422_in_the_error_shape(settings, body):
+    with make_client(settings, []) as client:
+        response = client.post("/v1/answer", json={**NAMES, **body})
     assert response.status_code == 422
     error = response.json()["error"]
     assert error["code"] == "invalid_request" and error["details"]
     assert error["request_id"] == response.headers["X-Request-ID"]
 
 
-def test_the_callers_request_id_is_kept(api_settings):
-    with make_client(api_settings, ["x"]) as client:
+def test_the_callers_request_id_is_kept(settings):
+    with make_client(settings, []) as client:
         response = client.get("/health", headers={"X-Request-ID": "trace-123"})
     assert response.headers["X-Request-ID"] == "trace-123"
 
@@ -180,19 +210,23 @@ def test_the_callers_request_id_is_kept(api_settings):
 class BrokenGraph:
     """A graph that fails like a bug would, with a secret in the message."""
 
-    def invoke(self, state):
-        raise RuntimeError("password=hunter2")
+    def __init__(self, error: Exception):
+        self.error = error
 
-    def stream(self, state, stream_mode):
-        raise RuntimeError("password=hunter2")
-        yield  # makes this a generator
+    async def astream(self, state, config, stream_mode):
+        yield "custom", {"event": "decision", "outcome": "answered", "reason": None}
+        raise self.error
 
 
-def test_a_bug_becomes_a_500_without_leaking_details(api_settings):
-    with make_client(api_settings, ["x"], graph=BrokenGraph()) as client:
-        response = client.post("/chat", json={"message": "hi"})
-    assert response.status_code == 500
-    assert response.json()["error"]["code"] == "internal_error"
+@pytest.mark.parametrize(("error", "code"), [
+    (RuntimeError("password=hunter2"), "internal_error"), (TimeoutError(), "llm_unavailable"),
+    (provider_error(429, "RESOURCE_EXHAUSTED"), "llm_rate_limited")])
+def test_a_failure_arrives_as_an_error_event_and_never_as_done(settings, error, code):
+    with make_client(settings, [], graph=BrokenGraph(error)) as client:
+        response = post(client)
+    assert response.status_code == 200  # already sent when the failure happened
+    events = read_sse(response.text)
+    assert [k for k, _ in events] == ["decision", "error"] and events[-1][1]["code"] == code
     assert "hunter2" not in response.text
 
 
@@ -207,57 +241,50 @@ def test_model_provider_errors_get_a_precise_status():
     assert to_api_error(KeyError("x")).code == "internal_error"
 
 
-def test_unknown_url_uses_the_error_shape(api_settings):
-    with make_client(api_settings, ["x"]) as client:
+def test_unknown_url_uses_the_error_shape(settings):
+    with make_client(settings, []) as client:
         response = client.get("/nope")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
 
 
-# ---------------------------------------------------------------
-# POST /chat/stream
-# ---------------------------------------------------------------
-def test_stream_sends_steps_then_tokens_then_done(api_settings):
-    reply = as_json("You get 24 days of paid leave [1].", (1, "24 days of paid leave"))
-    with make_client(api_settings, ["documents", reply]) as client:
-        response = client.post("/chat/stream", json={"message": "How much leave?"})
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    events = read_sse(response.text)
-    kinds = [kind for kind, _ in events]
-    assert kinds[0] == "step" and kinds[-1] == "done" and "token" in kinds
-    assert kinds.index("token") > kinds.index("step")
-    steps = [data["node"] for kind, data in events if kind == "step"]
-    assert steps == ["route", "transform", "retrieve", "rerank", "generate"]
-    assert events[0][1] == {"node": "route", "route": "documents",  # which way it went
-                            "actions": ["route → documents"]}  # Section 9
-    tokens = "".join(data["text"] for kind, data in events if kind == "token")
-    done = events[-1][1]
-    assert tokens == done["answer"] == "You get 24 days of paid leave [1]."
-    assert done["citations"][0]["verified"] is True
+def test_a_passage_says_where_it_is_from():
+    out = passage_out(2, Document(RETURNS, id="c1", metadata={
+        "source": "help.pdf", "source_id": "s1", "section": "Returns", "page": 0,
+        "relevance": 8, "content_type": "table"}))
+    assert out.model_dump() == {
+        "number": 2, "chunk_id": "c1", "source_id": "s1", "source": "help.pdf",
+        "section": "Returns", "page": 1, "content_type": "table", "relevance": 0.8}
 
 
-def test_a_failure_mid_stream_arrives_as_an_error_event(api_settings):
-    with make_client(api_settings, ["x"], graph=BrokenGraph()) as client:
-        response = client.post("/chat/stream", json={"message": "hi"})
-    assert response.status_code == 200  # already sent when the failure happened
-    (kind, data), = read_sse(response.text)
-    assert kind == "error" and data["code"] == "internal_error"
-    assert "hunter2" not in response.text
+def test_when_the_website_hangs_up_the_work_stops(settings, caplog):
+    """The model call is cancelled, so an abandoned chat stops costing money."""
+    cancelled = []
 
+    class Waits(ScriptedLLM):
+        async def _astream(self, messages, stop=None, run_manager=None, **kwargs):
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                cancelled.append(True)
+                raise
+            yield  # makes this a generator
 
-# ---------------------------------------------------------------
-# API key
-# ---------------------------------------------------------------
-# ---------------------------------------------------------------
-# Section 7: what the UI needs from the API
-# ---------------------------------------------------------------
-def test_sources_carry_their_text_relevance_and_the_queries():
-    doc = Document(LEAVE, metadata={"source": "handbook.md", "rerank_score": 8})
-    response = ChatService.to_response({"answer": "24 days [1].", "documents": [doc],
-                                        "queries": ["paid leave days", "PTO allowance"]})
-    assert response.sources[0].text == LEAVE and response.sources[0].relevance == 8.0
-    assert response.queries == ["paid leave days", "PTO allowance"]
+    graph = build_graph(FixedRetriever(documents=passages(RETURNS)), Waits(replies=REPLIES[:2]),
+                        settings)
+    service = AnswerService(graph)
+
+    async def hang_up_early() -> list:
+        with anyio.move_on_after(0.4):  # cancels the way the web server does: until it's over
+            request = AnswerRequest(message="How long are returns?", **NAMES)
+            async for _ in service.stream(request, AnyPass().read("")):
+                pass
+        await asyncio.sleep(0.2)
+        return list(cancelled)  # now: closing the loop would cancel everything anyway
+
+    with caplog.at_level("INFO", logger="movinmind.answers"):
+        assert asyncio.run(hang_up_early()) == [True]
+    assert caplog.records[-1].outcome == "stopped"
 
 
 # ---------------------------------------------------------------
@@ -265,19 +292,23 @@ def test_sources_carry_their_text_relevance_and_the_queries():
 # ---------------------------------------------------------------
 def test_these_are_all_the_endpoints():
     paths = {path for path in module_app.openapi()["paths"]}
-    assert paths == {"/health", "/health/ready", "/chat", "/chat/stream",
-                     "/ingest"}
+    assert paths == {"/health", "/health/ready", "/v1/answer", "/v1/ingest"}
 
 
 @pytest.mark.parametrize(("log_content", "expected"), [
     (False, {"chars": 14}), (True, {"chars": 14, "text": "my secret plan"})])
-def test_an_answer_is_one_log_line_without_the_question(log_content, expected, caplog):
-    graph = build_graph(FakeListChatModel(responses=["chat", "Hello!"]), leave_retriever())
+def test_an_answer_is_one_log_line_without_the_message(settings, log_content, expected, caplog):
+    graph = build_graph(FixedRetriever(), ScriptedLLM(replies=HELLO), settings)
+    service = AnswerService(graph, log_content=log_content)
+
+    async def read():
+        request = AnswerRequest(message="my secret plan", **NAMES)
+        return [event async for event, _ in service.stream(request, AnyPass().read(""))]
+
     with caplog.at_level("INFO", logger="movinmind.answers"):
-        service = ChatService(graph, log_content=log_content)
-        service.answer(ChatRequest(message="my secret plan"), Scope(WORKSPACE))
+        assert asyncio.run(read()) == ["decision", "text", "done"]
     (line,) = caplog.records
-    assert (line.message, line.route, line.question) == ("answer", "chat", expected)
+    assert (line.message, line.outcome, line.question) == ("answer", "small_talk", expected)
 
 
 def test_json_logs_carry_the_request_id_and_extras():

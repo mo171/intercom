@@ -2,30 +2,29 @@
 One function per step of the graph.
 
 Each `make_*` function receives what the step needs (a retriever, an LLM) and returns the
-node itself: a function `state → updates`. So a step is easy to test: pass in fakes, call
-it, check what it returns.
+node itself: a function `state → updates`. So a step is easy to test with fakes.
+
+A step that settles how the message ends sends a `decision` event, and the answer step sends
+`text` events: that is what the visitor's website streams.
 """
+
+import asyncio
+from collections.abc import Sequence
+from itertools import zip_longest
 
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
 from langchain_core.retrievers import BaseRetriever
+from langgraph.config import get_stream_writer
 
-from app.generation.citations import check_citations
-from app.generation.generator import (
-    NO_ANSWER,
-    chat_reply,
-    classify_question,
-    generate_answer,
-    grade_documents,
-    retry_query,
-)
-from app.graph.state import ChatState
-from app.retrieval.query_transform import standalone_question
-from app.retrieval.reranker import Reranker
+from app.generation.answer import CannotAnswer, write_answer
+from app.generation.generator import choose, understand
+from app.generation.replies import fixed_reply, short_reply
+from app.graph.state import ChatState, Outcome, Reason
+from app.guardrails import find_injection
 
 
 def count(n: int, word: str) -> str:
-    """count(1, "page") → "1 page" · count(4, "page") → "4 pages" (for the actions log)."""
     return f"{n} {word}" + ("" if n == 1 else "s")
 
 
@@ -34,124 +33,127 @@ def model_name(llm: BaseChatModel) -> str:
     return name.removeprefix("models/")
 
 
-def make_route_node(llm: BaseChatModel):
-    def route(state: ChatState) -> dict:
-        """Small talk, or something to look up?"""
-        chosen = classify_question(llm, state["question"], state.get("history"))
-        return {"route": chosen, "actions": [f"route → {chosen}"]}
-
-    return route
+def decided(outcome: Outcome, reason: Reason | None = None) -> None:
+    get_stream_writer()({"event": "decision", "outcome": outcome, "reason": reason})
 
 
-def make_chat_node(llm: BaseChatModel):
-    def chat(state: ChatState) -> dict:
-        """Reply to small talk. No documents needed."""
-        return {"answer": chat_reply(llm, state["question"], state.get("history")),
-                "documents": []}
-
-    return chat
+def said(text: str) -> None:
+    get_stream_writer()({"event": "text", "text": text})
 
 
-def make_transform_node(llm: BaseChatModel):
-    def transform(state: ChatState) -> dict:
-        """Turn a follow-up into a question that can be searched on its own."""
-        question = standalone_question(llm, state["question"], state.get("history"))
-        return {"search_question": question, "queries": [question]}
-
-    return transform
+def handoff(reason: Reason, detail: str) -> dict:
+    """This goes to a person. Whatever was said before no longer counts."""
+    decided("handoff", reason)
+    return {"outcome": "handoff", "reason": reason, "detail": detail, "text": "",
+            "citations": [], "actions": [f"handoff → {reason}: {detail}"]}
 
 
-def make_retrieve_node(retriever: BaseRetriever):
-    def retrieve(state: ChatState) -> dict:
-        """Search the documents of the scope, and no others."""
-        query = (state.get("queries") or [state["question"]])[0]
-        documents = retriever.invoke(query, scope=state.get("scope"))
-        return {"documents": documents, "attempts": state.get("attempts", 0) + 1,
-                "actions": [f'search documents: "{query}" → '
-                            f"{count(len(documents), 'candidate')}"]}
-
-    return retrieve
+def reply(outcome: Outcome, text: str) -> dict:
+    decided(outcome)
+    said(text)
+    return {"outcome": outcome, "reason": None, "text": text}
 
 
-def make_rerank_node(reranker: Reranker | None = None, top_k: int | None = None):
-    def rerank(state: ChatState) -> dict:
-        """Keep the best top_k candidates (reranked, if a reranker is set)."""
-        documents = state["documents"]
-        question = state.get("search_question") or state["question"]
-        if reranker is not None and top_k is not None:
-            documents = reranker.rerank(question, documents, top_k)
-        elif top_k is not None:
-            documents = documents[:top_k]
-        return {"documents": documents}
+# ---------------------------------------------------------------
+# 1. Understand: a question, small talk, off-topic, or "I want a person"?
+# ---------------------------------------------------------------
+def make_understand_node(llm: BaseChatModel, timeout: float):
+    async def understand_message(state: ChatState) -> dict:
+        persona = state["persona"]
+        if tricks := find_injection(state["message"]):  # free, and no model reads it
+            return {"kind": "off_topic", "actions": [f"understand → a trick: {tricks[0].kind}"],
+                    } | reply("declined", fixed_reply("off_topic", persona))
+        async with asyncio.timeout(timeout):
+            found = await understand(llm, persona, state.get("history") or (), state["message"])
+        update = {"kind": found.kind, "questions": found.questions, "model": model_name(llm)}
+        if found.kind == "support_question":
+            return update | {"actions": [f"understand → {count(len(found.questions), 'question')}"]}
+        if found.kind == "human_request":
+            return update | handoff("visitor_requested", "the visitor asked for a person")
+        outcome = "small_talk" if found.kind == "small_talk" else "declined"
+        return update | {"actions": [f"understand → {found.kind}"]} | reply(
+            outcome, short_reply(found.kind, found.reply, persona))
 
-    return rerank
+    return understand_message
 
 
-def context_is_weak(documents: list[Document], min_relevance: float | None) -> bool:
-    """True when nothing was found, or when even the best chunk scored below min_relevance."""
-    if not documents:
-        return True
-    scores = [d.metadata.get("rerank_score") for d in documents]
-    if min_relevance is None or None in scores:
-        return False  # no scores to judge by: let the LLM decide
-    return max(scores) < min_relevance
+# ---------------------------------------------------------------
+# 2. Search
+# ---------------------------------------------------------------
+def merge(found: Sequence[Sequence[Document]], limit: int) -> list[Document]:
+    """The best of every search, then the second best of every search... without repeats."""
+    merged: dict[str, Document] = {}
+    for row in zip_longest(*found):
+        for doc in row:
+            if doc is not None:
+                merged.setdefault(doc.id or doc.page_content, doc)
+    return list(merged.values())[:limit]
 
 
-def make_grade_node(llm: BaseChatModel, min_relevance: float | None = None):
-    def grade(state: ChatState) -> dict:
-        """Keep only the passages that help answer the question.
+def make_search_node(retriever: BaseRetriever, limit: int, timeout: float):
+    async def search(state: ChatState) -> dict:
+        """One search per question, at the same time, in this scope and no other."""
+        queries = [q for q in [state.get("next_search")] if q] or state["questions"]
+        async with asyncio.timeout(timeout):
+            found = await asyncio.gather(*(
+                retriever.ainvoke(q, scope=state.get("scope")) for q in queries))
+        candidates = merge(found, limit)
+        return {"candidates": candidates, "searches": queries,
+                "actions": [f"search → {count(len(candidates), 'candidate')}"]}
 
-        Too weak to bother (nothing found, or every reranker score below MIN_RELEVANCE)?
-        Then nothing is relevant, and no LLM call is needed to say so.
-        """
-        documents = state["documents"]
-        question = state.get("search_question") or state["question"]
-        if context_is_weak(documents, min_relevance):
-            relevant, reason = [], "nothing found, or nothing scored above MIN_RELEVANCE"
+    return search
+
+
+# ---------------------------------------------------------------
+# 3. Choose the passages that truly help
+# ---------------------------------------------------------------
+def make_choose_node(llm: BaseChatModel, top_k: int, min_score: float, max_retries: int,
+                     timeout: float):
+    async def choose_passages(state: ChatState) -> dict:
+        candidates, next_search = state["candidates"], ""
+        documents: list[Document] = []
+        if candidates:  # an empty knowledge base needs no model to say so
+            async with asyncio.timeout(timeout):
+                documents, next_search = await choose(
+                    llm, state["questions"], candidates, top_k=top_k, min_score=min_score)
+        update = {"documents": documents, "next_search": ""}
+        line = f"choose → {len(documents)} of {len(candidates)} passages help"
+        if documents:
+            if state.get("can_answer", True):
+                return update | {"actions": [line]}
+            settled = handoff("ai_reply_limit", "the plan's AI replies are used up")
+        elif next_search and next_search not in state["searches"] and (
+                len(state["searches"]) - len(state["questions"]) < max_retries):
+            return update | {"next_search": next_search, "actions": [line, "search again"]}
         else:
-            grades = grade_documents(llm, question, documents)
-            relevant, reason = grades.relevant, grades.reason
-        kept = [documents[n - 1] for n in relevant]
-        return {"documents": kept,
-                "grade": {"relevant": len(kept), "total": len(documents), "reason": reason},
-                "actions": [f"grade → {len(kept)} of {len(documents)} passages relevant"
-                            + (f": {reason}" if reason else "")]}
+            settled = handoff("no_relevant_knowledge", "nothing about this in the documents")
+        return update | settled | {"actions": [line, *settled["actions"]]}
 
-    return grade
+    return choose_passages
 
 
-def make_pick_after_grade(max_retries: int):
-    def pick_after_grade(state: ChatState) -> str:
-        """Something relevant: answer. Nothing: search again, then give up."""
-        if not state["documents"] and state.get("attempts", 1) <= max_retries:
-            return "retry"
-        return "generate"  # without passages it says it doesn't know, with no LLM call
-
-    return pick_after_grade
+def after_choose(state: ChatState) -> str:
+    if state.get("outcome"):
+        return "end"
+    return "search" if state.get("next_search") else "answer"
 
 
-def make_retry_node(llm: BaseChatModel):
-    def retry(state: ChatState) -> dict:
-        """Write a different search query; the edge goes back to retrieve."""
-        question = state.get("search_question") or state["question"]
-        query = retry_query(llm, question, state.get("queries") or [question])
-        return {"queries": [query], "actions": [f'retry → new query "{query}"']}
+# ---------------------------------------------------------------
+# 4. Answer all of it, or hand off
+# ---------------------------------------------------------------
+def make_answer_node(llm: BaseChatModel, redact_kinds: Sequence[str], timeout: float):
+    async def answer(state: ChatState) -> dict:
+        try:
+            async with asyncio.timeout(timeout):
+                written = await write_answer(
+                    llm, state["persona"], state.get("history") or (), state["message"],
+                    state["questions"], state["documents"], redact_kinds=redact_kinds,
+                    markers=state.get("markers", False),
+                    started=lambda: decided("answered"), say=said)
+        except CannotAnswer as why:
+            return handoff("low_confidence", str(why))
+        return {"outcome": "answered", "reason": None, "text": written.text,
+                "citations": written.citations,
+                "actions": [f"answer → {count(len(written.citations), 'citation')}"]}
 
-    return retry
-
-
-def make_generate_node(llm: BaseChatModel, min_relevance: float | None = None):
-    def generate(state: ChatState) -> dict:
-        """Answer from the chunks as a RagAnswer, then check its citations.
-
-        Weak context → "I don't know" WITHOUT calling the LLM: a model handed passages
-        tends to answer from them even when they are off-topic.
-        """
-        documents = state["documents"]
-        if context_is_weak(documents, min_relevance):
-            return {"answer": NO_ANSWER, "answerable": False, "citations": []}
-        result = generate_answer(llm, state["question"], documents, state.get("history"))
-        return {"answer": result.answer, "answerable": result.answerable,
-                "citations": check_citations(result, documents), "model": model_name(llm)}
-
-    return generate
+    return answer

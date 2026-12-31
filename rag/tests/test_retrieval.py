@@ -1,4 +1,4 @@
-"""Section 4: hybrid search, reranking, query transformations, parents, contextual chunks.
+"""Keyword search, rank merging and contextual chunks.
 
 Everything runs offline: fake embeddings, and a fake LLM that replies from a script.
 """
@@ -8,20 +8,11 @@ import json
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
-from langchain_core.messages import AIMessage, HumanMessage
 
 from app.config import ROOT
-from app.graph.builder import graph_from_settings
 from app.ingestion.contextual import add_headers, add_llm_context
 from app.ingestion.loaders import load_path
 from app.retrieval.keywords import BM25, reciprocal_rank_fusion, tokenize
-from app.retrieval.query_transform import standalone_question
-from app.retrieval.reranker import (
-    LLMReranker,
-    get_reranker,
-    parse_scores,
-)
-from tests.fakes import FixedRetriever, ScriptedLLM, passages
 
 SAMPLE = ROOT / "data" / "sample"
 EMBEDDINGS = DeterministicFakeEmbedding(size=32)
@@ -59,48 +50,6 @@ def test_rrf_rewards_chunks_found_by_both_searches():
 
 
 # ---------------------------------------------------------------
-# Rerankers
-# ---------------------------------------------------------------
-def test_llm_reranker_reorders_by_score():
-    docs = [doc("one"), doc("two"), doc("three")]
-    llm = FakeListChatModel(responses=["1: 2\n2: 9\n3: 5"])
-    best = LLMReranker(llm).rerank("question", docs, top_n=2)
-    assert [d.page_content for d in best] == ["two", "three"]
-    assert best[0].metadata["rerank_score"] == 9
-
-
-def test_llm_reranker_keeps_the_search_order_when_the_reply_is_unreadable():
-    docs = [doc("one"), doc("two"), doc("three")]
-    best = LLMReranker(FakeListChatModel(responses=["I can't rate these."])).rerank("q", docs, 2)
-    assert [d.page_content for d in best] == ["one", "two"]
-
-
-def test_parse_scores_accepts_common_formats():
-    assert parse_scores("[2] = 7\n1: 3.5\n9: 10", count=3) == [3.5, 7.0, -1.0]
-
-
-# ---------------------------------------------------------------
-# The full graph
-# ---------------------------------------------------------------
-def test_full_pipeline_transform_retrieve_rerank_generate(settings):
-    llm = FakeListChatModel(responses=[
-        "documents",                           # route
-        "How many days of paid leave?",        # transform: the follow-up, made standalone
-        "1: 3\n2: 9\n3: 1",                    # rerank
-        "You get 24 days of paid leave [1].",  # generate
-    ])
-    settings = settings.model_copy(update={
-        "reranker": "llm", "top_k": 2, "fetch_k": 5})
-    found = FixedRetriever(documents=passages("a", "b", "c"))
-    result = graph_from_settings(found, llm, settings).invoke(
-        {"question": "And how much of it is paid?", "history": [HumanMessage("Is there leave?")]})
-    assert result["queries"] == ["How many days of paid leave?"]
-    assert len(result["documents"]) == 2
-    assert result["documents"][0].metadata["rerank_score"] == 9
-    assert result["answer"] == "You get 24 days of paid leave [1]."
-
-
-# ---------------------------------------------------------------
 # Parent documents and contextual chunks
 # ---------------------------------------------------------------
 def test_header_context_names_the_document_and_section():
@@ -128,18 +77,3 @@ def test_every_expected_answer_is_in_the_sample_documents():
     questions = json.loads((ROOT / "data" / "eval" / "retrieval_questions.json").read_text("utf-8"))
     missing = [q["expect"] for q in questions if " ".join(q["expect"].split()).lower() not in text]
     assert missing == []
-
-
-def test_a_follow_up_is_rewritten_and_a_first_question_costs_no_call():
-    history = [HumanMessage("Do you have an office in Berlin?"), AIMessage("Yes.")]
-    llm = ScriptedLLM(replies=["Is there parking at the Berlin office?"])
-    assert standalone_question(llm, "and parking?", history) == \
-        "Is there parking at the Berlin office?"
-    assert standalone_question(ScriptedLLM(replies=[]), "Is there parking?", []) == \
-        "Is there parking?"
-
-
-def test_the_reranker_follows_the_setting(settings):
-    llm = ScriptedLLM(replies=[])
-    assert get_reranker(settings.model_copy(update={"reranker": "none"}), llm) is None
-    assert isinstance(get_reranker(settings, llm), LLMReranker)

@@ -5,8 +5,8 @@ for the same question, and the next run may differ again. `assert answer == "...
 fail at random. So the tests check PROPERTIES that every good answer has, and allow for
 the odd bad run:
 
-    1. properties, not strings    answer_problems(): cites real passages, quotes really
-                                  appear in them, contains the fact, or says "I don't know"
+    1. properties, not strings    answer_problems(): the right outcome, the facts are in it,
+                                  and there is evidence for them
     2. meaning, not words         similarity(): close to a reference answer, by embeddings
     3. k out of n, not 1 of 1     most_runs(): run it n times, need k to pass, and report
                                   what went wrong in the others
@@ -23,7 +23,6 @@ from collections.abc import Callable
 
 from langchain_core.embeddings import Embeddings
 
-from app.generation.generator import NO_ANSWER
 from evals.metrics import has_fact
 from tests.fakes import cosine
 
@@ -31,30 +30,21 @@ Problems = list[str]
 
 
 def answer_problems(result: dict, *, facts: tuple[str, ...] = (),
-                    answerable: bool = True) -> Problems:
-    """What is wrong with one answer from the graph (its final state).
+                    outcome: str = "answered") -> Problems:
+    """What is wrong with how one message ended (the graph's final state).
 
-    answerable=True: says the facts (whole words, any wording around them), cites at
-    least one passage, and every quote is really in the passage it cites.
-    answerable=False: says it doesn't know, and cites nothing.
-    """
-    answer, citations = result.get("answer", ""), result.get("citations", [])
-    problems = []
-    if not answerable:
-        if result.get("answerable", True) or NO_ANSWER[:12] not in answer:
-            problems.append(f"should have said it doesn't know, said: {answer[:120]!r}")
-        if citations:
-            problems.append(f"cited {len(citations)} passages for an unanswerable question")
-        return problems
-
-    if result.get("answerable") is False:
-        problems.append(f"said it doesn't know: {answer[:120]!r}")
-    problems += [f"missing the fact {fact!r}" for fact in facts if not has_fact(fact, answer)]
-    if not citations:
-        problems.append("no citations")
-    problems += [f"quote not in passage [{c['passage']}]: {c['quote']!r}"
-                 for c in citations if c.get("verified") is False]
-    return problems
+    answered: says the facts (whole words, any wording around them) and has evidence.
+    Anything else: the right outcome, and a handoff says nothing to the visitor."""
+    text = result.get("text", "")
+    if result.get("outcome") != outcome:
+        return [f"{result.get('outcome')} instead of {outcome}: "
+                f"{(text or result.get('detail', ''))[:120]!r}"]
+    if outcome == "handoff":
+        return [f"a handoff said: {text[:120]!r}"] if text else []
+    if outcome != "answered":
+        return [] if text else ["no reply"]
+    problems = [f"missing the fact {fact!r}" for fact in facts if not has_fact(fact, text)]
+    return problems + ([] if result.get("citations") else ["no citations"])
 
 
 def similarity(embeddings: Embeddings, text: str, reference: str) -> float:

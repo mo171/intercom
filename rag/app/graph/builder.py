@@ -1,92 +1,44 @@
 from langchain_core.language_models import BaseChatModel
 from langchain_core.retrievers import BaseRetriever
-from langgraph.graph import StateGraph
+from langgraph.graph import END, START, StateGraph
 
 from app.config import Settings
-from app.graph.guards import add_guards
 from app.graph.nodes import (
-    make_chat_node,
-    make_generate_node,
-    make_grade_node,
-    make_pick_after_grade,
-    make_rerank_node,
-    make_retrieve_node,
-    make_retry_node,
-    make_route_node,
-    make_transform_node,
+    after_choose,
+    make_answer_node,
+    make_choose_node,
+    make_search_node,
+    make_understand_node,
 )
 from app.graph.state import ChatState
-from app.guardrails import InputGuard, OutputGuard
-from app.retrieval.reranker import Reranker, get_reranker
 
 
-def build_graph(
-    llm: BaseChatModel,
-    retriever: BaseRetriever,
-    *,
-    reranker: Reranker | None = None,
-    top_k: int | None = None,
-    min_relevance: float | None = None,
-    grade: bool = False,
-    max_retries: int = 1,
-    input_guard: InputGuard | None = None,
-    output_guard: OutputGuard | None = None,
-):
+def build_graph(retriever: BaseRetriever, llm: BaseChatModel, settings: Settings):
     """Wire the steps together:
 
-    START → guard_input → route ─┬─ chat ──────► chat ─────────────────────► guard_output
-                                 └─ documents ─► transform → retrieve → rerank → grade
-                                                                ▲                  │
-                                                                └──── retry ◄──────┤
-                                                    guard_output ◄─ generate ◄─────┘
+    START → understand ─┬─ small talk, off-topic, "a person please" ──────────► END
+                        └─ question ─► search ─► choose ─┬─ some help ─► answer ─► END
+                                         ▲               ├─ none, first time ─┐
+                                         └───────────────┼────────────────────┘
+                                                         └─ none again, or no AI
+                                                            replies left ─────► END
 
-    The guards and the grading are there only when they are switched on.
+    Three model calls for an answer, one for small talk.
     """
+    step = settings.step_timeout_seconds
     graph = StateGraph(ChatState)
-    graph.add_node("route", make_route_node(llm))
-    graph.add_node("chat", make_chat_node(llm))
-    graph.add_node("transform", make_transform_node(llm))
-    graph.add_node("retrieve", make_retrieve_node(retriever))
-    graph.add_node("rerank", make_rerank_node(reranker, top_k))
-    graph.add_node("generate", make_generate_node(llm, min_relevance))
-
-    # START → guard_input → route, and every answer → guard_output → END
-    end = add_guards(graph, "route", input_guard, output_guard)
-    graph.add_conditional_edges("route", lambda state: state["route"],
-                                {"chat": "chat", "documents": "transform"})
-    graph.add_edge("chat", end)
-    graph.add_edge("transform", "retrieve")
-    graph.add_edge("retrieve", "rerank")
-    if grade:  # check the passages before answering
-        graph.add_node("grade", make_grade_node(llm, min_relevance))
-        graph.add_node("retry", make_retry_node(llm))
-        graph.add_edge("rerank", "grade")
-        graph.add_conditional_edges("grade", make_pick_after_grade(max_retries),
-                                    ["generate", "retry"])
-        graph.add_edge("retry", "retrieve")
-    else:
-        graph.add_edge("rerank", "generate")
-    graph.add_edge("generate", end)
+    graph.add_node("understand", make_understand_node(llm, step))
+    graph.add_node("search", make_search_node(retriever, settings.fetch_k, step))
+    graph.add_node("choose", make_choose_node(llm, settings.top_k, settings.min_relevance,
+                                              settings.max_retries, step))
+    graph.add_node("answer", make_answer_node(llm, settings.redact,
+                                              settings.answer_timeout_seconds))
+    graph.add_edge(START, "understand")
+    graph.add_conditional_edges(
+        "understand", lambda state: "end" if state.get("outcome") else "search",
+        {"end": END, "search": "search"})
+    graph.add_edge("search", "choose")
+    graph.add_conditional_edges("choose", after_choose,
+                                {"end": END, "search": "search", "answer": "answer"})
+    graph.add_edge("answer", END)
     return graph.compile()
-
-
-def graph_from_settings(retriever: BaseRetriever, llm: BaseChatModel, settings: Settings):
-    """The graph as the settings say."""
-    return build_graph(
-        llm,
-        retriever,
-        reranker=get_reranker(settings, llm),
-        top_k=settings.top_k,
-        # Only the LLM reranker's 0-10 scores have a meaning we can set a bar on.
-        min_relevance=settings.min_relevance if settings.reranker == "llm" else None,
-        grade=settings.grade_documents,
-        max_retries=settings.max_retries,
-        **make_guards(settings, llm),
-    )
-
-
-def make_guards(settings: Settings, llm: BaseChatModel) -> dict:
-    """INPUT_GUARD and OUTPUT_GUARD → the guards build_graph() takes."""
-    input_guard = None if settings.input_guard == "off" else InputGuard(settings.input_guard, llm)
-    output_guard = OutputGuard.from_settings(settings) if settings.output_guard else None
-    return {"input_guard": input_guard, "output_guard": output_guard}

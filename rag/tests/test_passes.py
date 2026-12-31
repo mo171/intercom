@@ -24,7 +24,16 @@ from app.store import Scope
 from app.store.files import StoredFile
 from app.store.memory import MemoryStore
 from scripts.dev_pass import make_keys, sign_pass
-from tests.fakes import KeywordEmbeddings, RuleLLM, answer_json, retriever_for
+from tests.fakes import (
+    KeywordEmbeddings,
+    RuleLLM,
+    ScriptedLLM,
+    answer_json,
+    choice_json,
+    retriever_for,
+    run_graph,
+    understood_json,
+)
 
 PRIVATE, PUBLIC = make_keys("k1")
 STRANGER, _ = make_keys("k1")  # the same id, another key
@@ -154,10 +163,11 @@ def test_a_search_without_a_scope_is_refused(scope):
         retriever_for(MemoryStore()).invoke("returns")
 
 
-def test_the_graph_cannot_search_without_a_scope_either():
-    graph = build_graph(RuleLLM(rules=[], default="documents"), retriever_for(MemoryStore()))
+def test_the_graph_cannot_search_without_a_scope_either(settings):
+    graph = build_graph(retriever_for(MemoryStore()),
+                        ScriptedLLM(replies=[understood_json("Can I return this?")]), settings)
     with pytest.raises(PermissionError):
-        graph.invoke({"question": "Can I return this?"})
+        run_graph(graph, "Can I return this?")
 
 
 # ---------------------------------------------------------------
@@ -176,16 +186,17 @@ def api(settings):
         def read(self, key, max_bytes):
             return StoredFile(disk[key], None)
 
-    llm = RuleLLM(rules=[("You sort the user's latest message", "documents")],
-                  default=answer_json("Here it is.", answerable=True))
-    services = assemble(settings.model_copy(update={"reranker": "none", "top_k": 10}), llm,
-                        KeywordEmbeddings(), store, Disk(), READER)
+    llm = RuleLLM(rules=[("You sort the latest message", understood_json("How long are returns?")),
+                         ("You check search results", choice_json(1, 2, 3)),
+                         ("for 90 days", answer_json("90 days.", (1, "Returns")))],
+                  default=answer_json("30 days.", (1, "Returns")))
+    services = assemble(settings, llm, KeywordEmbeddings(), store, Disk(), READER)
     with TestClient(create_app(services), raise_server_exceptions=False) as client:
         for name, workspace, group in [("shop", SHOP, "everyone"), ("hr", SHOP, "hr"),
                                        ("other", OTHER, "everyone")]:
             ids[name] = store.add_source(UUID(workspace), "policy.md", group=group,
                                          storage_key=f"{name}.md")
-            done = client.post("/ingest", headers=bearer(workspace, "ingest"),
+            done = client.post("/v1/ingest", headers=bearer(workspace, "ingest"),
                                json={"source_id": str(ids[name])})
             assert done.json()["status"] == "ready", done.text
         yield client, store, ids
@@ -195,14 +206,20 @@ def bearer(workspace: str, purpose: str = "answer", key: str = PRIVATE, **change
     return {"Authorization": f"Bearer {sign_pass(key, workspace, purpose, **changed)}"}
 
 
-def found(client, headers) -> set[str]:
-    response = client.post("/chat", headers=headers, json={"message": "How long are returns?"})
+def ask(message: str) -> dict:
+    return {"message": message, "agent_name": "Ava", "business_name": "Shop"}
+
+
+def found(client, headers, ids) -> set[str]:
+    """The names of the files whose passages the answer could use."""
+    response = client.post("/v1/answer", headers=headers, json=ask("How long are returns?"))
     assert response.status_code == 200, response.text
-    return {s["text"].splitlines()[-1] for s in response.json()["sources"]}
+    done = json.loads(response.text.strip().rsplit("data: ", 1)[1])
+    names = {str(source): name for name, source in ids.items()}
+    return {names[p["source_id"]] for p in done["passages"]}
 
 
-ROUTES = [("/chat", {"message": "returns"}), ("/chat/stream", {"message": "returns"}),
-          ("/ingest", {"source_id": str(uuid4())})]
+ROUTES = [("/v1/answer", ask("returns")), ("/v1/ingest", {"source_id": str(uuid4())})]
 
 
 @pytest.mark.parametrize(("path", "body"), ROUTES)
@@ -217,8 +234,8 @@ def test_nothing_without_a_valid_pass(api, path, body):
 
 def test_a_refusal_does_not_say_what_was_wrong(api):
     client, _, _ = api
-    answers = {client.post("/chat", headers={"Authorization": f"Bearer {token}"},
-                           json={"message": "x"}).json()["error"]["message"]
+    answers = {client.post("/v1/answer", headers={"Authorization": f"Bearer {token}"},
+                           json=ask("x")).json()["error"]["message"]
                for token in (forged()["signed by a stranger"], "junk",
                              sign_pass(PRIVATE, SHOP, exp=now(-60), iat=now(-120)))}
     assert answers == {"This pass is not valid."}
@@ -226,7 +243,7 @@ def test_a_refusal_does_not_say_what_was_wrong(api):
 
 @pytest.mark.parametrize(("path", "body", "wrong"), [
     (path, body, wrong) for path, body in ROUTES for wrong in ("answer", "suggest", "ingest")
-    if wrong != ("ingest" if path == "/ingest" else "answer")])
+    if wrong != ("ingest" if path == "/v1/ingest" else "answer")])
 def test_a_pass_works_only_for_its_own_purpose(api, path, body, wrong):
     client, _, _ = api
     response = client.post(path, headers=bearer(SHOP, wrong), json=body)
@@ -234,19 +251,19 @@ def test_a_pass_works_only_for_its_own_purpose(api, path, body, wrong):
 
 
 def test_each_workspace_and_group_finds_only_its_own(api):
-    client, _, _ = api
-    assert found(client, bearer(SHOP)) == {"Returns are accepted for 30 days."}
-    assert found(client, bearer(OTHER)) == {"Returns are accepted for 90 days."}
-    assert found(client, bearer(SHOP, groups=["everyone", "hr"])) == {
-        "Returns are accepted for 30 days.", "Returns by staff are accepted for 60 days."}
-    assert found(client, bearer(str(uuid4()))) == set()
+    client, _, ids = api
+    assert found(client, bearer(SHOP), ids) == {"shop"}
+    assert found(client, bearer(OTHER), ids) == {"other"}
+    assert found(client, bearer(SHOP, groups=["everyone", "hr"]), ids) == {"shop", "hr"}
+    assert found(client, bearer(str(uuid4())), ids) == set()
 
 
-def test_streaming_keeps_to_the_workspace_too(api):
+def test_the_answer_comes_from_the_workspace_too(api):
     client, _, _ = api
-    response = client.post("/chat/stream", headers=bearer(OTHER), json={"message": "returns"})
-    assert response.status_code == 200
-    assert "90 days" in response.text and "30 days" not in response.text
+    said = {name: client.post("/v1/answer", headers=bearer(workspace), json=ask("returns")).text
+            for name, workspace in (("shop", SHOP), ("other", OTHER))}
+    assert "30 days" in said["shop"] and "90 days" not in said["shop"]
+    assert "90 days" in said["other"] and "30 days" not in said["other"]
 
 
 @pytest.mark.parametrize("extra", [
@@ -255,8 +272,8 @@ def test_streaming_keeps_to_the_workspace_too(api):
 def test_a_request_cannot_choose_its_own_workspace(api, extra):
     """It is refused, not ignored: whoever sends it learns that at once."""
     client, _, ids = api
-    for path, purpose, body in [("/chat", "answer", {"message": "returns"}),
-                                ("/ingest", "ingest", {"source_id": str(ids["shop"])})]:
+    for path, purpose, body in [("/v1/answer", "answer", ask("returns")),
+                                ("/v1/ingest", "ingest", {"source_id": str(ids["shop"])})]:
         response = client.post(path, headers=bearer(SHOP, purpose), json={**body, **extra})
         assert response.status_code == 422, path
 
@@ -264,7 +281,7 @@ def test_a_request_cannot_choose_its_own_workspace(api, extra):
 def test_another_workspace_s_source_cannot_be_indexed(api):
     client, store, ids = api
     before = store.sources[ids["shop"]].revision
-    response = client.post("/ingest", headers=bearer(OTHER, "ingest"),
+    response = client.post("/v1/ingest", headers=bearer(OTHER, "ingest"),
                            json={"source_id": str(ids["shop"])})
     assert (response.status_code, response.json()["error"]["code"]) == (404, "source_not_found")
     assert store.sources[ids["shop"]].revision == before  # untouched

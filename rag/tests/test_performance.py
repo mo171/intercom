@@ -1,5 +1,6 @@
 """What an answer costs: the prices, the tracker, and batched model calls at ingestion."""
 
+import asyncio
 
 import pytest
 from langchain_core.documents import Document
@@ -10,11 +11,14 @@ from app.graph.builder import build_graph
 from app.ingestion.contextual import add_llm_context
 from app.usage import Price, UsageTracker, price_of, price_table
 from tests.fakes import (
+    PERSONA,
     FixedRetriever,
     RuleLLM,
     ScriptedLLM,
     answer_json,
+    choice_json,
     passages,
+    understood_json,
 )
 
 LEAVE = "Every full-time employee receives 24 days of paid leave per calendar year."
@@ -29,8 +33,12 @@ def billed(text: str, inp: int, out: int, cached: int = 0,
         response_metadata={"model_name": model})
 
 
-def leave_graph(llm, **kwargs):
-    return build_graph(llm, FixedRetriever(documents=passages(LEAVE)), **kwargs)
+def ask(llm, settings) -> UsageTracker:
+    graph = build_graph(FixedRetriever(documents=passages(LEAVE)), llm, settings)
+    tracker = UsageTracker()
+    asyncio.run(graph.ainvoke({"message": "How much leave?", "persona": PERSONA},
+                              {"callbacks": [tracker]}))
+    return tracker
 
 
 ANSWER = answer_json("You get 24 days [1].", (1, "24 days of paid leave"))
@@ -62,29 +70,34 @@ def test_prices_can_be_overridden_from_the_settings():
 # ---------------------------------------------------------------
 # The tracker: where the time and the money went
 # ---------------------------------------------------------------
-def test_the_tracker_charges_each_model_call_to_its_node():
-    llm = ScriptedLLM(replies=[billed("documents", 300, 2), billed(ANSWER, 1500, 60, cached=1024)])
-    tracker = UsageTracker()
-    leave_graph(llm).invoke({"question": "How much leave?"}, config={"callbacks": [tracker]})
+def test_the_tracker_charges_each_model_call_to_its_node(settings):
+    llm = ScriptedLLM(replies=[billed(understood_json("How much leave?"), 300, 20),
+                               billed(choice_json(1), 900, 10),
+                               billed(ANSWER, 1500, 60, cached=1024)])  # this one is streamed
+    tracker = ask(llm, settings)
     usage = tracker.summary()
 
     assert [(c.node, c.input_tokens, c.output_tokens) for c in tracker.calls] == [
-        ("route", 300, 2), ("generate", 1500, 60)]
-    assert list(usage.node_ms()) == ["route", "transform", "retrieve", "rerank", "generate"]
-    assert usage.calls == 2 and usage.cached_tokens == 1024
+        ("understand", 300, 20), ("choose", 900, 10), ("answer", 1500, 60)]
+    assert list(usage.node_ms()) == ["understand", "search", "choose", "answer"]
+    assert usage.calls == 3 and usage.cached_tokens == 1024
     mini = Price(0.25, 0.025, 1.50)
-    expected = mini.cost(300, 2) + mini.cost(1500, 60, 1024)
+    expected = mini.cost(300, 20) + mini.cost(900, 10) + mini.cost(1500, 60, 1024)
     assert usage.cost_usd == pytest.approx(expected)
     assert usage.models == {"gemini-3.1-flash-lite-001": pytest.approx(expected)}
-    assert "2 model calls" in usage.line() and "1,862 tokens" in usage.line()
 
 
-def test_a_model_with_no_price_is_reported_not_guessed():
-    llm = ScriptedLLM(replies=[billed("chat", 10, 1, model="llama-3"), billed("Hi!", 10, 3,
-                                                                              model="llama-3")])
-    tracker = UsageTracker()
-    leave_graph(llm).invoke({"question": "hi"}, config={"callbacks": [tracker]})
-    usage = tracker.summary()
+def test_a_refused_answer_is_paid_for_too(settings):
+    llm = ScriptedLLM(replies=[billed(understood_json("q"), 300, 20),
+                               billed(choice_json(1), 900, 5),
+                               billed(answer_json("", missing="the price"), 1500, 30)])
+    assert ask(llm, settings).summary().input_tokens == 2700
+
+
+def test_a_model_with_no_price_is_reported_not_guessed(settings):
+    llm = ScriptedLLM(replies=[billed(understood_json(kind="small_talk", reply="Hi!"), 10, 3,
+                                      model="llama-3")])
+    usage = ask(llm, settings).summary()
     assert usage.cost_usd == 0 and usage.unpriced == ["llama-3"]
     assert "unpriced" in usage.line()
 
@@ -100,8 +113,3 @@ def test_contextual_chunks_are_written_in_one_batch():
     out = add_llm_context(chunks, docs, llm, max_concurrency=2)
     assert [c.metadata["context"].strip() for c in out] == ["About leave.", "About leave."]
     assert llm.calls == 2
-
-
-# ---------------------------------------------------------------
-# The API: usage in every answer, GET /usage, the daily budget
-# ---------------------------------------------------------------

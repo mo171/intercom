@@ -1,8 +1,8 @@
 """
 Structured logs: one JSON object per line, tied together by the request's id.
 
-    LOG_FORMAT=text   INFO  movinmind.api  POST /chat 200 4821ms        (your terminal)
-    LOG_FORMAT=json   {"time": "...", "severity": "INFO", "message": "POST /chat 200",
+    LOG_FORMAT=text   INFO  movinmind.api  POST /v1/answer 200 12ms        (your terminal)
+    LOG_FORMAT=json   {"time": "...", "severity": "INFO", "message": "POST /v1/answer 200",
                        "request_id": "a1b2c3d4e5f6", "status": 200, "ms": 4821}
 
 JSON lets a log platform filter on fields ("every answer slower than 10 s"). Google Cloud
@@ -11,14 +11,13 @@ reads `severity` and `message` itself.
 The API middleware sets request_id once per request, in a contextvar: every log line written
 while that request runs gets it, in any module. Fields are added with `extra`:
 
-    log.info("answer", extra={"route": "documents", "ms": 812})
+    log.info("answer", extra={"outcome": "answered", "ms": 812})
 """
 
 import contextvars
 import json
 import logging
 import sys
-import uuid
 from datetime import UTC, datetime
 
 # The request being served (set by the API middleware). "-" outside a request.
@@ -63,12 +62,6 @@ class TextFormatter(logging.Formatter):
         if record.exc_info:
             line += "\n" + self.formatException(record.exc_info)
         return line
-
-
-def new_request_id() -> str:
-    """The id of the request being served (set by the API middleware), or a new one."""
-    rid = request_id.get()
-    return rid if rid != "-" else uuid.uuid4().hex[:12]
 
 
 def setup_logging(settings) -> None:

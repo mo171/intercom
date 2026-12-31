@@ -7,12 +7,15 @@ not crash; whatever a document says, the chunker must not lose or move text.
 When Hypothesis finds a failing input, it shrinks it to the smallest one and prints it.
 """
 
+from contextlib import suppress
+
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from langchain_core.documents import Document
 
+from app.generation.answer import Draft
 from app.generation.citations import quote_in
-from app.generation.generator import Grades, RagAnswer, parse_answer, parse_grades
+from app.generation.generator import BadReply, Choice, Understood, read_reply
 from app.generation.prompts import format_context
 from app.ingestion.chunker import split_documents
 from app.tools.database import UnsafeQuery, check_sql
@@ -29,28 +32,13 @@ document = st.lists(paragraph, min_size=1, max_size=6).map("\n\n".join)
 
 
 # ---------------------------------------------------------------
-# Whatever the model says, the parsers return something usable
+# Whatever the model says, reading it never crashes
 # ---------------------------------------------------------------
 @FAST
-@given(st.text())
-def test_any_reply_becomes_an_answer(reply):
-    answer = parse_answer(reply)
-    assert isinstance(answer, RagAnswer)
-    assert all(c.passage >= 0 for c in answer.citations)
-
-
-@FAST
-@given(st.lists(st.integers(1, 20), max_size=8), sentence)
-def test_plain_text_citations_are_the_bracket_numbers_once_each(numbers, text):
-    reply = text + " " + " ".join(f"[{n}]" for n in numbers)
-    cited = [c.passage for c in parse_answer(reply).citations]
-    assert cited == list(dict.fromkeys(numbers))  # first-seen order, no repeats
-
-
-@FAST
-@given(st.text())
-def test_any_grading_reply_becomes_grades(reply):
-    assert isinstance(parse_grades(reply), Grades)
+@given(st.text(), st.sampled_from([Understood, Choice, Draft]))
+def test_any_reply_is_read_or_refused_and_never_crashes(reply, schema):
+    with suppress(BadReply):
+        assert isinstance(read_reply(reply, schema), schema)
 
 
 # ---------------------------------------------------------------

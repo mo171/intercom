@@ -1,9 +1,8 @@
-"""Section 14: guardrails. The input guard, the document scan and the output guard."""
+"""Guardrails: injection in messages and documents, and the check every answer passes."""
 
+from app.guardrails.answer_check import AnswerCheck, NotBacked
 from app.guardrails.documents import screen_chunks
 from app.guardrails.injection import clean_text, find_injection, scan_document
-from app.guardrails.input_guard import GuardResult, InputGuard
-from app.guardrails.output_guard import OutputGuard
 
-__all__ = ["GuardResult", "InputGuard", "OutputGuard", "clean_text", "find_injection",
-           "scan_document", "screen_chunks"]
+__all__ = ["AnswerCheck", "NotBacked", "clean_text", "find_injection", "scan_document",
+           "screen_chunks"]

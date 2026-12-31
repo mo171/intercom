@@ -1,156 +1,133 @@
-"""Every LLM call in MovinMind: one small function each, built as prompt | llm | parser."""
+"""The model calls: one small function each. The answer has its own file (answer.py)."""
 
 import base64
 import re
-from typing import Literal
+from collections.abc import Sequence
+from typing import Literal, TypeVar
 
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_core.runnables import Runnable
 from langchain_core.utils.json import parse_json_markdown
 from pydantic import BaseModel, Field, ValidationError
 
 from app.generation.prompts import (
-    CHAT_PROMPT,
     DESCRIBE_IMAGE,
-    GRADE_PROMPT,
-    RETRY_PROMPT,
-    ROUTER_PROMPT,
     SQL_PROMPT,
+    Persona,
+    Turn,
+    conversation_text,
+    fenced,
     format_context,
     get_prompt,
+    name,
+    questions_text,
+    script,
 )
 
-HISTORY_LIMIT = 10  # only the last 10 messages go into the prompt (keeps prompts small)
-NO_ANSWER = "I don't know based on the documents."
+MAX_QUESTIONS = 3
+PASSAGE_CHARS = 1200  # a candidate is cut to this length while choosing (keeps the prompt small)
 
-Route = Literal["documents", "chat"]
+Kind = Literal["support_question", "small_talk", "human_request", "off_topic"]
 
-
-def recent(history: list[BaseMessage] | None) -> list[BaseMessage]:
-    """The last HISTORY_LIMIT messages. A leading summary (Section 8) is always kept."""
-    history = history or []
-    if history and isinstance(history[0], SystemMessage):
-        return [history[0], *history[1:][-HISTORY_LIMIT:]]
-    return history[-HISTORY_LIMIT:]
+Reply = TypeVar("Reply", bound=BaseModel)
 
 
-def classify_question(
-    llm: BaseChatModel, question: str, history: list[BaseMessage] | None = None
-) -> Route:
-    """Ask the LLM: small talk, or something to look up in the documents?"""
-    chain = ROUTER_PROMPT | llm | StrOutputParser()
-    reply = chain.invoke({"question": question, "history": recent(history)}).strip().lower()
-    # When unsure, search the documents: an extra search is safer than a made-up answer.
-    return "chat" if reply.startswith("chat") else "documents"
-
-
-def chat_reply(llm: BaseChatModel, question: str, history: list[BaseMessage] | None = None) -> str:
-    """A direct reply without documents: greetings and thanks."""
-    chain = CHAT_PROMPT | llm | StrOutputParser()
-    return chain.invoke({"question": question, "history": recent(history)})
+class BadReply(ValueError):
+    """The model's reply isn't what we asked for."""
 
 
 # ---------------------------------------------------------------
-# The cited answer (Section 5): a structured object, not free text
+# Structured replies
 # ---------------------------------------------------------------
-class Citation(BaseModel):
-    passage: int = Field(description="The number of the context passage, e.g. 2 for [2]")
-    quote: str = Field(description="A short quote copied exactly from that passage")
+def structured(llm: BaseChatModel, prompt_name: str, schema: type[BaseModel]) -> Runnable:
+    """prompt → model, which must reply with JSON of this shape. The API itself enforces it."""
+    return get_prompt(prompt_name) | llm.bind(response_mime_type="application/json",
+                                              response_json_schema=schema.model_json_schema())
 
 
-class RagAnswer(BaseModel):
-    """An answer to a question about the company documents."""
-
-    # Field order matters: the model writes them in this order. Deciding "answerable"
-    # first makes it commit to whether the context has the answer before writing one.
-    answerable: bool = Field(
-        description="True if the context answers the question fully or partly")
-    answer: str = Field(
-        description=f"The answer in Markdown, citing passages like [1]. If not answerable: "
-                    f"{NO_ANSWER!r}")
-    citations: list[Citation] = Field(description="One entry for each passage used")
-
-
-def answer_chain(llm: BaseChatModel, prompt) -> Runnable:
-    """prompt → model → RagAnswer.
-
-    Gemini models support structured output: the API itself guarantees JSON that fits
-    RagAnswer's schema. Models without it (and the fake models in the tests) get a
-    lenient parser instead: JSON if the reply is JSON, otherwise the reply as plain text.
-    """
+def read_reply(text: str, schema: type[Reply]) -> Reply:
     try:
-        return prompt | llm.with_structured_output(RagAnswer, method="json_schema")
-    except NotImplementedError:
-        return prompt | llm | StrOutputParser() | RunnableLambda(parse_answer)
+        return schema.model_validate(parse_json_markdown(text))
+    except (ValueError, ValidationError, TypeError) as error:
+        raise BadReply(f"unreadable {schema.__name__} reply") from error
 
 
-def parse_answer(text: str) -> RagAnswer:
-    """Read a reply that should be RagAnswer JSON; plain text still becomes a RagAnswer."""
-    try:
-        return RagAnswer.model_validate(parse_json_markdown(text))
-    except (ValueError, ValidationError):  # not JSON: keep the text, find the [n] markers
-        numbers = dict.fromkeys(int(n) for n in re.findall(r"\[(\d+)\]", text))
-        return RagAnswer(
-            answerable=not text.strip().startswith(NO_ANSWER[:12]),  # "I don't know"
-            answer=text,
-            citations=[Citation(passage=n, quote="") for n in numbers],
-        )
-
-
-def generate_answer(
-    llm: BaseChatModel,
-    question: str,
-    documents: list[Document],
-    history: list[BaseMessage] | None = None,
-) -> RagAnswer:
-    """Answer from the numbered context chunks, with citations (prompts/rag_answer.*.yaml)."""
-    chain = answer_chain(llm, get_prompt("rag_answer"))
-    return chain.invoke(
-        {"context": format_context(documents), "question": question, "history": recent(history)}
-    )
+def people(persona: Persona) -> dict[str, str]:
+    return {"agent": name(persona.agent), "business": name(persona.business)}
 
 
 # ---------------------------------------------------------------
-# Section 9: corrective RAG and text-to-SQL
+# 1. Understand
 # ---------------------------------------------------------------
-class Grades(BaseModel):
-    """Which passages help answer the question (corrective RAG)."""
+class Understood(BaseModel):
+    kind: Kind
+    questions: list[str] = Field(description="What to look up. Empty unless support_question")
+    reply: str = Field(description="Only for small_talk and off_topic, otherwise empty")
 
-    reason: str = Field(description="One short sentence: why these passages, or why none")
-    relevant: list[int] = Field(description="Numbers of the passages that help; [] if none")
 
+async def understand(llm: BaseChatModel, persona: Persona, history: Sequence[Turn],
+                     message: str) -> Understood:
+    """What the message is, and what to search for.
 
-def parse_grades(text: str) -> Grades:
-    """JSON if the reply is JSON; otherwise every number in it is a relevant passage."""
+    An unreadable reply counts as a question: searching and handing off is safer than declining
+    a customer."""
+    reply = await structured(llm, "understand", Understood).ainvoke({
+        **people(persona), "conversation": conversation_text(history),
+        "message": fenced(message), "script": script(message)})
     try:
-        return Grades.model_validate(parse_json_markdown(text))
-    except (ValueError, ValidationError):
-        return Grades(reason=text.strip()[:200],
-                      relevant=[int(n) for n in re.findall(r"\d+", text)])
+        found = read_reply(reply.text, Understood)
+    except BadReply:
+        return Understood(kind="support_question", questions=[message], reply="")
+    questions = [q.strip() for q in found.questions if q.strip()][:MAX_QUESTIONS]
+    if found.kind == "support_question":
+        found.questions = questions or [message]
+    else:
+        found.questions = []
+    return found
 
 
-def grade_documents(llm: BaseChatModel, question: str, documents: list[Document]) -> Grades:
-    """ONE call grades every passage (not one call each): cheaper, and just as good for
-    the 4-8 passages that reach this step."""
+# ---------------------------------------------------------------
+# 2. Choose
+# ---------------------------------------------------------------
+class Helpful(BaseModel):
+    number: int = Field(description="The passage's number")
+    score: int = Field(description="0 to 10")
+
+
+class Choice(BaseModel):
+    helpful: list[Helpful] = Field(description="The passages that help, best first")
+    search_again: str = Field(description="Another search query, only when nothing helps")
+
+
+async def choose(llm: BaseChatModel, questions: Sequence[str], documents: Sequence[Document],
+                 *, top_k: int, min_score: float) -> tuple[list[Document], str]:
+    """(the passages that help, best first; another query to try when there are none).
+
+    An unreadable reply keeps the search's own order: the answer step still decides whether
+    these passages are enough."""
+    reply = await structured(llm, "choose", Choice).ainvoke({
+        "questions": questions_text(questions),
+        "passages": format_context(documents, PASSAGE_CHARS)})
     try:
-        chain = GRADE_PROMPT | llm.with_structured_output(Grades, method="json_schema")
-    except NotImplementedError:  # fake models in the tests
-        chain = GRADE_PROMPT | llm | StrOutputParser() | RunnableLambda(parse_grades)
-    grades = chain.invoke({"question": question, "context": format_context(documents)})
-    grades.relevant = sorted({n for n in grades.relevant if 1 <= n <= len(documents)})
-    return grades
+        choice = read_reply(reply.text, Choice)
+    except BadReply:
+        return list(documents[:top_k]), ""
+    scores: dict[int, int] = {}
+    for item in choice.helpful:
+        if 1 <= item.number <= len(documents) and item.score >= min_score:
+            scores.setdefault(item.number, min(item.score, 10))
+    best = sorted(scores, key=lambda n: -scores[n])[:top_k]  # stable: ties keep the model's order
+    kept = [documents[n - 1].model_copy(update={
+        "metadata": {**documents[n - 1].metadata, "relevance": scores[n]}}) for n in best]
+    return kept, "" if kept else " ".join(choice.search_again.split())[:300]
 
 
-def retry_query(llm: BaseChatModel, question: str, tried: list[str]) -> str:
-    """A different search query, after the last one found nothing relevant."""
-    chain = RETRY_PROMPT | llm | StrOutputParser()
-    reply = chain.invoke({"question": question, "tried": "\n".join(f"- {q}" for q in tried)})
-    return reply.strip().strip('"').splitlines()[0].strip() if reply.strip() else question
-
-
+# ---------------------------------------------------------------
+# Parked for version 2: text-to-SQL
+# ---------------------------------------------------------------
 def write_sql(llm: BaseChatModel, question: str, schema: str, feedback: str = "") -> str:
     """Text-to-SQL: the question + the schema → one SELECT ("NONE" if it can't be done).
     feedback: the previous query and its error, so the model can fix it."""
@@ -161,7 +138,7 @@ def write_sql(llm: BaseChatModel, question: str, schema: str, feedback: str = ""
 
 
 # ---------------------------------------------------------------
-# Section 10: multi-modal ingestion
+# Ingestion: pictures → words
 # ---------------------------------------------------------------
 def describe_image(llm: BaseChatModel, image: bytes, mime: str, context: str) -> str:
     """A vision model reads the image and writes what it shows. "" = nothing worth keeping.

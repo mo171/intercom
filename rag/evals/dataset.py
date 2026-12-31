@@ -37,7 +37,7 @@ class Example(BaseModel):
     reference: str = ""  # what a good answer says, in words (the judge compares with it)
     kind: str = "fact"  # fact, synonym, exact-term, table, chart, sql, unanswerable, chat...
     route: Literal["documents", "database", "chat"] = "documents"
-    answerable: bool = True  # False: the right answer is "I don't know"
+    answerable: bool = True  # False: the right thing is to hand off
     facts: list[str] = []  # strings the answer must contain
     evidence: list[str | list[str]] = []  # strings a retrieved chunk must contain
     sources: list[str] = []  # where the answer is (for people reading the set)

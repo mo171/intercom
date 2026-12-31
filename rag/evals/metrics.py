@@ -13,7 +13,7 @@ Retrieval: did the search find the chunk with the answer?  (needs `evidence`)
 
 Generation: is the answer right?
     answer correct    answerable questions: answered, with every fact in `facts`
-    refusal accuracy  unanswerable questions: the model said "I don't know"
+    refusal accuracy  unanswerable questions: it went to a person, or was declined
     citations         share of quoted citations really found in the cited chunk (Section 5)
     route accuracy    the router picked the expected route (Section 9)
     latency p50/p95   seconds per question: the median, and the slow tail

@@ -1,4 +1,9 @@
-from langchain_core.callbacks import CallbackManagerForRetrieverRun
+import asyncio
+
+from langchain_core.callbacks import (
+    AsyncCallbackManagerForRetrieverRun,
+    CallbackManagerForRetrieverRun,
+)
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_core.retrievers import BaseRetriever
@@ -26,3 +31,11 @@ class ScopedRetriever(BaseRetriever):
         if not isinstance(scope, Scope):
             raise PermissionError("search refused: no scope")
         return self.store.search(scope, query, self.embeddings.embed_query(query), self.k)
+
+    async def _aget_relevant_documents(
+        self, query: str, *, run_manager: AsyncCallbackManagerForRetrieverRun,
+        scope: Scope | None = None,
+    ) -> list[Document]:
+        # The database and embedding clients block, so they wait in a thread
+        return await asyncio.to_thread(self._get_relevant_documents, query,
+                                       run_manager=run_manager.get_sync(), scope=scope)

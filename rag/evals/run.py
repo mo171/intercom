@@ -4,7 +4,7 @@ Run the golden dataset through MovinMind, score it, and (in CI) block a drop in 
     uv run python -m evals.run --free             # retrieval only, BM25: free, no API key
     uv run python -m evals.run                    # the real pipeline + the LLM judge
     uv run python -m evals.run --no-judge         # the real pipeline, free metrics only
-    uv run python -m evals.run --set reranker=none --set top_k=6    # measure a change
+    uv run python -m evals.run --set min_relevance=5 --set top_k=4  # measure a change
     uv run python -m evals.run --only leave-days wfh --show         # a few questions, verbose
     uv run python -m evals.run --gate             # exit code 1 if quality dropped (CI)
     uv run python -m evals.run --save-baseline    # accept this run as the new baseline
@@ -17,19 +17,21 @@ Two modes, because a gate you can't afford to run won't be run:
   free   chunks data/sample and searches it with BM25 keywords. No embeddings, no LLM:
          runs on every pull request, even from a fork with no secrets.
   full   ingests data/sample like the app does (embeddings, image descriptions), builds
-         the graph from .env, asks every question, and judges the answers. About 5 LLM
+         the graph from .env, asks every question, and judges the answers. About 6 LLM
          calls per question: free on Gemini's free tier, within its daily limit.
 """
 
 import argparse
+import asyncio
 import json
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
 from app.config import ROOT, Settings, get_settings
+from app.generation.prompts import Persona
+from app.usage import UsageTracker, price_table
 from evals.dataset import DEFAULT_DATASET, Example, load_dataset
 from evals.metrics import compare, gate, score_example, summarize
 
@@ -41,7 +43,7 @@ CANDIDATES = 20  # free mode: how many BM25 results count as "candidates"
 # The settings that change the results: saved in every report, so you know what ran.
 SNAPSHOT = ["llm_model", "embedding_model", "chunk_strategy", "chunk_size", "chunk_overlap",
             "pdf_parser", "image_descriptions", "contextual_chunks", "fetch_k",
-            "top_k", "reranker", "grade_documents", "judge_model", "max_answer_tokens"]
+            "top_k", "min_relevance", "max_retries", "judge_model", "max_answer_tokens"]
 RETRIEVAL = ("id", "kind", "hit", "recall", "rr", "candidate_recall")
 
 
@@ -75,39 +77,36 @@ def run_free(examples: list[Example], settings: Settings) -> list[dict]:
     return rows
 
 
-def ask(graph, question: str, prices=None, scope=None) -> tuple[dict, list]:
-    """One question through the graph. Returns (result, the passages it answered from).
+PERSONA = Persona("Ava", "Northwind Labs")
+ROUTES = {"support_question": "documents", "small_talk": "chat"}  # the dataset's words
 
-    stream_mode=["updates", "values"] gives both what each node returned (we keep what
-    "retrieve" found: the candidates, BEFORE the reranker) and the final state.
-    Section 15: a UsageTracker measures each step's time, the tokens and the cost."""
-    from app.usage import UsageTracker
 
-    start, tracker = time.perf_counter(), UsageTracker()
-    candidates, state = None, {}
-    for mode, chunk in graph.stream({"question": question, "history": [], "scope": scope},
-                                    {"callbacks": [tracker]},
-                                    stream_mode=["updates", "values"]):
-        if mode == "updates" and candidates is None and "retrieve" in chunk:
-            candidates = (chunk["retrieve"] or {}).get("documents", [])
-        elif mode == "values":
-            state = chunk
-    documents = state.get("documents", []) if state.get("route") != "chat" else []
+def ask(graph, question: str, prices=None, scope=None, run=asyncio.run) -> tuple[dict, list]:
+    """One question through the graph. Returns (result, the passages it was answered from).
+
+    `run`: runs the coroutine. A real model's client belongs to one event loop, so a whole
+    evaluation passes the same asyncio.Runner's run."""
+    tracker = UsageTracker()
+    state = run(graph.ainvoke({"message": question, "persona": PERSONA, "scope": scope,
+                               "markers": True}, {"callbacks": [tracker]}))
+    usage = tracker.summary(prices)
+    documents = state.get("documents") or []
     result = {
-        "route": state.get("route"),
-        "answer": state.get("answer", ""),
-        "answerable": state.get("answerable", True),
-        "citations": [{"source": c.get("source"), "quote": c.get("quote"),
-                       "verified": c.get("verified")} for c in state.get("citations", [])],
-        "candidates": [d.page_content for d in (candidates or documents)],
+        "route": ROUTES.get(state["kind"], state["kind"]),
+        "answer": state.get("text", ""),
+        "outcome": state["outcome"],
+        "answerable": state["outcome"] in ("answered", "small_talk"),
+        # Only quotes that are really in their passage get this far
+        "citations": [{"quote": c["quote"], "verified": True}
+                      for c in state.get("citations") or []],
+        "candidates": [d.page_content for d in state.get("candidates") or []],
         "contexts": [d.page_content for d in documents],
-        "seconds": round(time.perf_counter() - start, 2),
+        "seconds": round(usage.latency_ms / 1000, 2),
+        "cost_usd": usage.cost_usd, "tokens": usage.input_tokens + usage.output_tokens,
+        "model_calls": usage.calls,
+        "steps": {n: round(ms) for n, ms in usage.node_ms().items()},
+        "model": state.get("model"),
     }
-    usage = tracker.summary(prices)  # Section 15
-    result |= {"cost_usd": usage.cost_usd, "tokens": usage.input_tokens + usage.output_tokens,
-               "model_calls": usage.calls, "steps": {n: round(ms) for n, ms in
-                                                     usage.node_ms().items()},
-               "model": state.get("model")}
     return result, documents
 
 
@@ -134,12 +133,11 @@ def index_folder(folder: Path, settings: Settings, llm, embeddings):
 
 def run_full(examples: list[Example], settings: Settings, judge: bool, show: bool) -> list[dict]:
     """The real pipeline, built from settings, on a fresh in-memory copy of data/sample."""
-    from app.graph.builder import graph_from_settings
+    from app.graph.builder import build_graph
     from app.providers.embeddings import get_embeddings
     from app.providers.llm import get_llm
     from app.retrieval.retriever import ScopedRetriever
     from app.store import Scope
-    from app.usage import price_table
     from evals.judge import judge_answer
 
     llm, embeddings = get_llm(settings), get_embeddings(settings)
@@ -148,15 +146,15 @@ def run_full(examples: list[Example], settings: Settings, judge: bool, show: boo
     store, workspace, chunks = index_folder(SAMPLE, settings, llm, embeddings)
     scope = Scope(workspace)
     retriever = ScopedRetriever(store=store, embeddings=embeddings, k=settings.fetch_k)
-    graph = graph_from_settings(retriever, llm, settings)
+    graph = build_graph(retriever, llm, settings)
     prices = price_table(settings.model_prices)
     print(f"{chunks} chunks. Asking {len(examples)} questions"
           f"{' and judging the answers' if judge else ''}.\n", flush=True)
 
-    rows = []
+    rows, runner = [], asyncio.Runner()
     for number, example in enumerate(examples, start=1):
         try:
-            result, documents = ask(graph, example.question, prices, scope)
+            result, documents = ask(graph, example.question, prices, scope, runner.run)
         except Exception as error:  # noqa: BLE001 - one failure shouldn't stop the run
             result, documents = {"error": f"{type(error).__name__}: {error}"[:300]}, []
         row = score_example(example, result)
@@ -172,6 +170,7 @@ def run_full(examples: list[Example], settings: Settings, judge: bool, show: boo
         print(f"  {number:>2}/{len(examples)} {mark(row)} {example.id}", flush=True)
         if show:
             print(f"       Q: {example.question}\n       A: {row['answer'][:400]}\n")
+    runner.close()
     return rows
 
 
@@ -260,7 +259,7 @@ def compare_reports(a: Path, b: Path) -> None:
 
 
 def parse_overrides(pairs: list[str]) -> dict:
-    """--set top_k=6 --set reranker=none → {"top_k": "6", "reranker": "none"}."""
+    """--set top_k=6 --set max_retries=0 → {"top_k": "6", "max_retries": "0"}."""
     overrides = {}
     for pair in pairs:
         key, sep, value = pair.partition("=")

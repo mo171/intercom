@@ -12,11 +12,14 @@ names the assumption that no longer holds. Where the fake is KNOWN to differ (sy
 the test says so with xfail, instead of pretending.
 """
 
+import asyncio
+
 import pytest
 from langchain_core.documents import Document
 
 from app.config import Settings
-from app.generation.generator import RagAnswer, generate_answer
+from app.generation.answer import write_answer
+from app.generation.prompts import Persona
 from app.providers.embeddings import get_embeddings
 from app.providers.llm import get_llm
 from tests.checks import similarity
@@ -75,12 +78,16 @@ def test_synonyms_are_close(embeddings, request):
 # ---------------------------------------------------------------
 # Chat model: what generation relies on
 # ---------------------------------------------------------------
-def test_an_answer_comes_back_as_a_rag_answer_citing_a_real_passage(llm):
-    passages = [Document(LEAVE, metadata={"source": "handbook.md"}),
-                Document(DRESS, metadata={"source": "handbook.md"})]
+def test_an_answer_arrives_in_pieces_and_in_the_order_of_the_form(llm):
+    """Evidence and the decision come before the text: the answer step relies on it."""
+    documents = [Document(LEAVE, metadata={"source": "handbook.md"}),
+                 Document(DRESS, metadata={"source": "handbook.md"})]
+    said: list[str] = []
 
-    answer = generate_answer(llm, "How many days of paid leave do I get?", passages)
+    written = asyncio.run(write_answer(
+        llm, Persona("Ava", "Northwind"), [], "How many days of paid leave do I get?",
+        ["How many days of paid leave do I get?"], documents, redact_kinds=[], markers=True,
+        started=lambda: said.append("started"), say=said.append))
 
-    assert isinstance(answer, RagAnswer) and answer.answerable
-    assert "24" in answer.answer
-    assert [c.passage for c in answer.citations] == [1]
+    assert said[0] == "started" and "".join(said[1:]).strip() == written.text
+    assert "24" in written.text and [c["passage"] for c in written.citations] == [1]

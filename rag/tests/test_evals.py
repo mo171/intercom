@@ -27,7 +27,13 @@ from evals.metrics import (
     summarize,
 )
 from evals.synthetic import draft_questions
-from tests.fakes import FixedRetriever
+from tests.fakes import (
+    FixedRetriever,
+    ScriptedLLM,
+    answer_json,
+    choice_json,
+    understood_json,
+)
 
 
 def example(**fields) -> Example:
@@ -184,23 +190,22 @@ def test_a_correct_refusal_is_not_judged_and_a_bad_judge_reply_is_a_note():
 # ---------------------------------------------------------------
 # The runner
 # ---------------------------------------------------------------
-class LastFirst:
-    """A reranker that keeps only the LAST candidate: candidates ≠ contexts."""
-
-    def rerank(self, question, documents, top_n):
-        return documents[::-1][:top_n]
-
-
-def test_ask_keeps_the_candidates_before_the_reranker_and_the_final_contexts():
+def test_ask_keeps_the_candidates_and_the_passages_that_were_chosen(settings):
     docs = [Document(t, metadata={"source": "handbook.md"}) for t in ("a", "b", "24 days")]
-    answer = json.dumps({"answerable": True, "answer": "24 days [1].",
-                         "citations": [{"passage": 1, "quote": "24 days"}]})
-    llm = FakeListChatModel(responses=["documents", answer])
-    graph = build_graph(llm, FixedRetriever(documents=docs), reranker=LastFirst(), top_k=1)
-    result, documents = runner.ask(graph, "How many days?")
+    llm = ScriptedLLM(replies=[understood_json("How many days?"), choice_json(3),
+                               answer_json("24 days [1].", (1, "24 days"))])
+    result, documents = runner.ask(build_graph(FixedRetriever(documents=docs), llm, settings),
+                                   "How many days?")
     assert result["candidates"] == ["a", "b", "24 days"] and result["contexts"] == ["24 days"]
     assert result["route"] == "documents" and result["citations"][0]["verified"] is True
     assert documents[0].page_content == "24 days" and result["seconds"] >= 0
+
+
+def test_a_handoff_counts_as_a_refusal(settings):
+    llm = ScriptedLLM(replies=[understood_json("CEO?"), choice_json()])
+    result, _ = runner.ask(build_graph(FixedRetriever(documents=[Document("a")]), llm, settings),
+                           "Who is the CEO?")
+    assert score_example(example(answerable=False), result)["refused"] == 1.0
 
 
 @pytest.fixture

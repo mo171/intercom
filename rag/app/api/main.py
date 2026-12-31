@@ -8,7 +8,7 @@ create_app() puts the pieces together:
     lifespan      build the services once at startup (graph, database, model client)
     middleware    give every request an id (X-Request-ID) and a log line
     errors        every failure → one JSON shape (errors.py)
-    routes        /health (open) · /chat, /ingest (with a pass signed by the website)
+    routes        /health (open) · /v1/answer, /v1/ingest (with a pass signed by the website)
 """
 
 import logging
@@ -20,7 +20,7 @@ from fastapi import FastAPI, Request
 
 from app import __version__
 from app.api.errors import add_error_handlers
-from app.api.routes import chat, health, ingest
+from app.api.routes import answer, health, ingest
 from app.api.services import Services, build_services
 from app.auth.passes import REQUEST_ID
 from app.config import get_settings
@@ -47,9 +47,9 @@ def create_app(services: Services | None = None) -> FastAPI:
             close()  # the database connections
 
     app = FastAPI(
-        title="MovinMind API",
+        title="MovinDesk answers",
         version=__version__,
-        description="Chat with your documents. Answers stream as Server-Sent Events.",
+        description="Answers a business's visitors from its own documents.",
         lifespan=lifespan,
         # No public description of a private service
         docs_url=None, redoc_url=None, openapi_url=None,
@@ -77,7 +77,7 @@ def create_app(services: Services | None = None) -> FastAPI:
     add_error_handlers(app)
     app.include_router(health.router)
     # Each of these routes takes a pass made for it (deps.py)
-    app.include_router(chat.router)
+    app.include_router(answer.router)
     app.include_router(ingest.router)
     return app
 

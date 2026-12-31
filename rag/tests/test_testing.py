@@ -12,18 +12,13 @@ import pytest
 from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage
 
-from app.generation.generator import NO_ANSWER
-from app.graph.builder import build_graph
 from tests.checks import answer_problems, most_runs, similar_problems, similarity
 from tests.fakes import (
-    FixedRetriever,
     KeywordEmbeddings,
     NetworkBlocked,
     OutOfReplies,
     RuleLLM,
     ScriptedLLM,
-    answer_json,
-    passages,
     tool_call,
     words,
 )
@@ -69,13 +64,9 @@ def test_scripted_tool_calls_and_bound_tools():
     assert llm.tools == ["a tool"]
 
 
-def test_a_whole_graph_runs_on_a_script_and_uses_every_reply():
-    llm = ScriptedLLM(replies=["documents", answer_json("24 days [1].", (1, "24 days"))])
-    retriever = FixedRetriever(documents=passages(LEAVE))
-    result = build_graph(llm, retriever).invoke({"question": "How much leave?"})
-    assert result["answer"] == "24 days [1]." and result["citations"][0]["verified"] is True
-    assert retriever.queries == ["How much leave?"] and llm.unused == 0
-    assert "24 days of paid leave" in llm.prompts[1]  # the passage reached the prompt
+def test_a_streamed_reply_arrives_in_pieces():
+    pieces = [c.text for c in ScriptedLLM(replies=["You have 30 days."]).stream("q")]
+    assert len(pieces) > 2 and "".join(pieces) == "You have 30 days."
 
 
 def test_the_rule_llm_answers_by_what_the_prompt_says():
@@ -135,31 +126,27 @@ def test_this_machine_is_still_reachable():
 # Checks for answers that change from run to run
 # ---------------------------------------------------------------
 def good_answer(**changes) -> dict:
-    return {"answer": "Full-time staff get 24 days of paid leave a year [1].",
-            "answerable": True,
-            "citations": [{"passage": 1, "quote": "24 days", "verified": True}]} | changes
+    return {"text": "Full-time staff get 24 days of paid leave a year [1].",
+            "outcome": "answered", "citations": [{"passage": 1, "quote": "24 days"}]} | changes
 
 
-def test_any_wording_with_the_fact_and_a_true_quote_passes():
+def test_any_wording_with_the_fact_and_evidence_passes():
     assert answer_problems(good_answer(), facts=("24 days",)) == []
-    assert answer_problems(good_answer(answer="You receive 24 days [1]."),
-                           facts=("24 days",)) == []
+    assert answer_problems(good_answer(text="You receive 24 days [1]."), facts=("24 days",)) == []
 
 
 def test_every_problem_of_a_bad_answer_is_listed():
-    bad = good_answer(answer="You get 124 days.",
-                      citations=[{"passage": 2, "quote": "124 days", "verified": False}])
-    problems = answer_problems(bad, facts=("24 days",))
-    assert problems == ["missing the fact '24 days'", "quote not in passage [2]: '124 days'"]
+    bad = good_answer(text="You get 124 days.", citations=[])
+    assert answer_problems(bad, facts=("24 days",)) == ["missing the fact '24 days'",
+                                                        "no citations"]
 
 
-def test_an_unanswerable_question_needs_i_dont_know_and_no_citations():
-    refusal = {"answer": NO_ANSWER, "answerable": False, "citations": []}
-    assert answer_problems(refusal, answerable=False) == []
-    assert answer_problems(good_answer(), answerable=False) == [
-        "should have said it doesn't know, said: "
-        "'Full-time staff get 24 days of paid leave a year [1].'",
-        "cited 1 passages for an unanswerable question"]
+def test_a_handoff_must_be_one_and_say_nothing():
+    handoff = {"outcome": "handoff", "text": "", "detail": "not covered: shipping"}
+    assert answer_problems(handoff, outcome="handoff") == []
+    assert answer_problems(handoff) == ["handoff instead of answered: 'not covered: shipping'"]
+    assert answer_problems(good_answer(), outcome="handoff")
+    assert answer_problems({**handoff, "text": "I don't know"}, outcome="handoff")
 
 
 def test_similar_meaning_passes_and_a_different_topic_fails():
