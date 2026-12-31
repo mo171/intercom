@@ -15,7 +15,13 @@ import { navLinks } from "./content";
 const bar =
   "absolute left-0 h-[1.5px] w-full rounded-full bg-current transition-transform duration-300 ease-out-expo";
 
-export function MobileMenu({ currentHref }: { currentHref?: string }) {
+export function MobileMenu({
+  signedIn,
+  currentHref,
+}: {
+  signedIn: boolean;
+  currentHref?: string;
+}) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -60,13 +66,12 @@ export function MobileMenu({ currentHref }: { currentHref?: string }) {
       >
         <DialogTitle className="sr-only">Menu</DialogTitle>
         <nav aria-label="Main" className="flex flex-col items-stretch gap-1">
-          {navLinks.map((link, i) => (
+          {navLinks.map((link) => (
             <Button
               key={link.label}
               variant="nav"
               size="pill"
-              className="animate-link-in text-base aria-[current=page]:after:bottom-2 motion-reduce:animate-none"
-              style={{ animationDelay: `${0.06 + i * 0.05}s` }}
+              className="text-base aria-[current=page]:after:bottom-2"
               nativeButton={false}
               render={<Link href={link.href} onClick={() => setOpen(false)} />}
               aria-current={link.href === currentHref ? "page" : undefined}
@@ -76,9 +81,9 @@ export function MobileMenu({ currentHref }: { currentHref?: string }) {
           ))}
         </nav>
         <AccountButton
+          signedIn={signedIn}
           onLight
-          className="mt-3 w-full animate-link-in text-base motion-reduce:animate-none"
-          style={{ animationDelay: `${0.06 + navLinks.length * 0.05}s` }}
+          className="mt-3 w-full text-base"
           onNavigate={() => setOpen(false)}
         />
       </DialogContent>

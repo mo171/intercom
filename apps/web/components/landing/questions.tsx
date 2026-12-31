@@ -5,7 +5,6 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { sections } from "./content";
-import { Reveal } from "./reveal";
 import { Section } from "./section";
 import { questions } from "./story-content";
 
@@ -16,7 +15,7 @@ export function Questions() {
       headline={questions.headline}
       className="lg:grid lg:grid-cols-[1fr_1.6fr] lg:items-start"
     >
-      <Reveal delay={80}>
+      <div>
         <Accordion defaultValue={[questions.items[0]?.question]}>
           {questions.items.map((item) => (
             <AccordionItem key={item.question} value={item.question}>
@@ -29,7 +28,7 @@ export function Questions() {
             </AccordionItem>
           ))}
         </Accordion>
-      </Reveal>
+      </div>
     </Section>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Geist_Pixel } from "next/font/google";
+import { Geist, Geist_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import { ThemeProvider } from "@/components/theme-provider";
 import "./globals.css";
 
@@ -13,9 +14,13 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const geistPixel = Geist_Pixel({
+// Geist Pixel with its touching squares merged into outlines. The original stores each
+// one as a shape of its own, 433,000 points in all, and the first layout of every page
+// spent 0.6 s on them. It looks the same.
+const geistPixel = localFont({
+  src: "./fonts/geist-pixel-latin.woff2",
   variable: "--font-pixel",
-  subsets: ["latin"],
+  weight: "400",
   adjustFontFallback: false,
 });
 

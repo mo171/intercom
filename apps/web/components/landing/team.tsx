@@ -25,10 +25,9 @@ import {
 import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import { Progress } from "@/components/ui/progress";
 import { WidgetAvatar } from "@/components/widget/widget-avatar";
-import { resolveAvatarUrl } from "@/lib/avatar";
 import { cn } from "@/lib/utils";
+import { landingAvatar } from "./avatars";
 import { sections } from "./content";
-import { Reveal } from "./reveal";
 import { Section } from "./section";
 import { team } from "./story-content";
 
@@ -62,7 +61,6 @@ export function Team() {
         <Feature
           title={members.title}
           body={members.body}
-          delay={90}
           className="md:col-span-2"
         >
           <ItemGroup className="gap-1">
@@ -76,7 +74,7 @@ export function Team() {
                 <ItemMedia>
                   <WidgetAvatar
                     name={member.name}
-                    src={resolveAvatarUrl({ ...member, avatarUrl: null })}
+                    src={landingAvatar.member(member.name)}
                     className="size-8"
                   />
                 </ItemMedia>
@@ -115,7 +113,6 @@ export function Team() {
         <Feature
           title={trace.title}
           body={trace.body}
-          delay={90}
           className="md:col-span-3"
         >
           <ul className="flex flex-col gap-4">
@@ -153,29 +150,29 @@ function Feature({
   title,
   body,
   className,
-  delay,
   children,
 }: {
   title: string;
   body: string;
   className?: string;
-  /** Staggers the second card of a row. */
-  delay?: number;
   children: ReactNode;
 }) {
   return (
-    <Reveal delay={delay} className={className}>
-      <Card className="h-full justify-between gap-8 rounded-3xl [--card-spacing:--spacing(6)] lg:[--card-spacing:--spacing(8)]">
-        <CardHeader className="gap-2">
-          <CardTitle className="text-lg font-semibold tracking-[-0.02em] md:text-xl">
-            <h3>{title}</h3>
-          </CardTitle>
-          <CardDescription className="max-w-[52ch] text-[15px]/relaxed text-pretty">
-            {body}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </Reveal>
+    <Card
+      className={cn(
+        "h-full justify-between gap-8 rounded-3xl [--card-spacing:--spacing(6)] lg:[--card-spacing:--spacing(8)]",
+        className,
+      )}
+    >
+      <CardHeader className="gap-2">
+        <CardTitle className="text-lg font-semibold tracking-[-0.02em] md:text-xl">
+          <h3>{title}</h3>
+        </CardTitle>
+        <CardDescription className="max-w-[52ch] text-[15px]/relaxed text-pretty">
+          {body}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
   );
 }

@@ -1,6 +1,7 @@
 import { getWidgetAllowedDomains } from "@movindesk/db";
 import { withAuth } from "@kinde-oss/kinde-auth-nextjs/middleware";
 import { NextResponse, type NextRequest } from "next/server";
+import { KINDE_REFRESH_COOKIE } from "@/lib/kinde/cookies";
 import { routes } from "@/lib/routes";
 import { DEVELOPMENT_HOSTS } from "@/lib/visitor/development-hosts";
 
@@ -35,9 +36,6 @@ async function widgetProxy(workspaceId: string): Promise<NextResponse> {
 }
 
 const RPC_PATH = "/rpc";
-
-// Set by the Kinde SDK at sign-in. Widget visitors never have one.
-const KINDE_REFRESH_COOKIE = "refresh_token";
 
 // Signed-out requests go to our sign-in page, and Kinde refreshes
 // near-expiry tokens. Workspace and permission gates live in the layouts and

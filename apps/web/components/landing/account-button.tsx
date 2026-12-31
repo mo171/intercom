@@ -1,6 +1,3 @@
-"use client";
-
-import { useKindeBrowserClient } from "@kinde-oss/kinde-auth-nextjs";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,21 +6,21 @@ import { cn } from "@/lib/utils";
 import { dashboard, signInLabel, signUpLabel } from "./content";
 
 export function AccountButton({
+  signedIn,
   className,
   style,
   onNavigate,
   onLight = false,
 }: {
+  /** Read on the server, so the right button is there from the first frame. */
+  signedIn: boolean;
   className?: string;
   style?: CSSProperties;
   onNavigate?: () => void;
   /** On a white surface, where the white glow button would disappear. */
   onLight?: boolean;
 }) {
-  const { isAuthenticated, isLoading } = useKindeBrowserClient();
-  if (isLoading) return null;
-
-  if (isAuthenticated) {
+  if (signedIn) {
     return (
       <Button
         variant="ink"

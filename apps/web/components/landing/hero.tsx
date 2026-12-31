@@ -6,7 +6,7 @@ import { TrustRow } from "./trust-row";
 
 export function Hero() {
   return (
-    <section className="relative flex w-full max-w-[900px] flex-1 animate-appear flex-col items-center justify-center text-center motion-reduce:animate-none">
+    <section className="relative flex w-full max-w-[900px] flex-1 flex-col items-center justify-center text-center">
       <TrustRow />
 
       <h1 className="mb-[clamp(14px,2.2vh,22px)] w-full overflow-hidden font-display text-[clamp(30px,10.2vw,80px)] leading-[1.12] font-normal tracking-[-0.04em] whitespace-nowrap text-white max-nav:leading-[1.05] max-nav:tracking-[-0.03em] max-xs:leading-[1.04] max-xs:tracking-[-0.04em] [@media(max-height:700px)]:mb-3">

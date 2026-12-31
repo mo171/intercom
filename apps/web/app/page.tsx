@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { BackgroundVideo } from "@/components/landing/background-video";
 import { Closing, SiteFooter } from "@/components/landing/closing";
 import { Hero } from "@/components/landing/hero";
+import { PageCurtain } from "@/components/landing/page-curtain";
 import { Pricing } from "@/components/landing/pricing";
 import { Questions } from "@/components/landing/questions";
 import { Showcase } from "@/components/landing/showcase";
@@ -10,16 +12,20 @@ import { Stats } from "@/components/landing/stats";
 import { Steps } from "@/components/landing/steps";
 import { Team } from "@/components/landing/team";
 import { PageTransition } from "@/components/page-transition";
+import { KINDE_REFRESH_COOKIE } from "@/lib/kinde/cookies";
 
 export const metadata: Metadata = {
   title: "MovinDesk: stop answering the same questions",
 };
 
-export default function HomePage() {
+export default async function HomePage() {
+  // Only picks a button. The dashboard checks the session itself.
+  const signedIn = (await cookies()).has(KINDE_REFRESH_COOKIE);
   return (
     <PageTransition>
-      <div data-smooth-scroll className="bg-black">
-        <SiteHeader />
+      <div data-smooth-scroll className="overflow-x-clip bg-black">
+        <PageCurtain />
+        <SiteHeader signedIn={signedIn} />
         <main>
           {/* 20px short of the screen, so the edge of the next section shows. */}
           <div
@@ -35,7 +41,7 @@ export default function HomePage() {
             <Hero />
             <Stats />
           </div>
-          <div className="isolate overflow-clip rounded-t-[28px] bg-background pt-4 text-foreground md:pt-8">
+          <div className="isolate rounded-t-[28px] bg-background pt-4 text-foreground md:pt-8">
             <Showcase />
             <Steps />
             <Team />

@@ -1,6 +1,13 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // The badge would sit on top of the chat bubble on the demo page. Errors still show.
+  devIndicators: false,
+  experimental: {
+    // A dashboard section visited in the last minute opens at once. Its data stays live
+    // through TanStack Query and the real-time events, not through the page.
+    staleTimes: { dynamic: 60, static: 300 },
+  },
   transpilePackages: [
     "@movindesk/shared",
     "@movindesk/db",
@@ -15,6 +22,17 @@ const nextConfig: NextConfig = {
         source: "/((?!widget/).*)",
         headers: [
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        ],
+      },
+      {
+        // Versioned names (components/landing/background-video.tsx), so a repeat visit
+        // plays the video from the browser's own disk.
+        source: "/media/:file*",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
+          },
         ],
       },
       {

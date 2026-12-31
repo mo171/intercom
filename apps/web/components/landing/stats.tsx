@@ -2,7 +2,7 @@ import { stats } from "./content";
 
 export function Stats() {
   return (
-    <dl className="relative grid w-full max-w-[920px] shrink-0 animate-appear grid-cols-2 gap-x-4 gap-y-6 motion-reduce:animate-none nav:grid-cols-4 [@media(max-height:700px)]:gap-y-4">
+    <dl className="relative grid w-full max-w-[920px] shrink-0 grid-cols-2 gap-x-4 gap-y-6 nav:grid-cols-4 [@media(max-height:700px)]:gap-y-4">
       {stats.map((stat) => (
         <div
           key={stat.label}

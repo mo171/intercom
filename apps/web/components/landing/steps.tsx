@@ -11,13 +11,12 @@ import {
   AttachmentTitle,
 } from "@/components/ui/attachment";
 import { Badge } from "@/components/ui/badge";
-import { generatedAgentAvatarUrl } from "@/lib/widget/agent-avatar";
 import { EMBED_SCRIPT_URL, embedSnippet } from "@/lib/widget/embed-snippet";
 import { AccentPicker } from "./accent-picker";
+import { landingAvatar } from "./avatars";
 import { sections } from "./content";
-import { Reveal } from "./reveal";
 import { Section } from "./section";
-import { demoStore, steps } from "./story-content";
+import { steps } from "./story-content";
 
 const visuals: ReactNode[] = [
   <SourcesVisual key="sources" />,
@@ -26,7 +25,7 @@ const visuals: ReactNode[] = [
     accents={Object.entries(WIDGET_COLOR_HEX).map(([name, hex]) => ({
       name,
       hex,
-      avatar: generatedAgentAvatarUrl(demoStore.agentName, hex),
+      avatar: landingAvatar.agent(name),
     }))}
   />,
   <CodeBlock
@@ -43,7 +42,7 @@ export function Steps() {
       <ol className="flex flex-col gap-4 md:gap-6">
         {steps.items.map((step, i) => (
           <li key={step.title}>
-            <Reveal className="grid items-center gap-8 rounded-3xl bg-muted/60 p-6 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12 dark:bg-card">
+            <div className="grid items-center gap-8 rounded-3xl bg-muted/60 p-6 sm:p-8 md:grid-cols-2 md:gap-12 lg:p-12 dark:bg-card">
               <div className="flex flex-col gap-3">
                 <span
                   aria-hidden
@@ -59,7 +58,7 @@ export function Steps() {
                 </p>
               </div>
               <div className="min-w-0">{visuals[i]}</div>
-            </Reveal>
+            </div>
           </li>
         ))}
       </ol>
@@ -73,27 +72,19 @@ function SourcesVisual() {
       <ul className="flex flex-col gap-2">
         {steps.sources.map((source) => (
           <li key={source.name}>
-            <Attachment
-              state={source.ready ? "done" : "processing"}
-              className="w-full"
-            >
+            <Attachment state="done" className="w-full">
               <AttachmentMedia>
                 <FileTextIcon />
               </AttachmentMedia>
               <AttachmentContent>
-                <AttachmentTitle className="motion-reduce:shimmer-none">
-                  {source.name}
-                </AttachmentTitle>
+                <AttachmentTitle>{source.name}</AttachmentTitle>
                 <AttachmentDescription>{source.meta}</AttachmentDescription>
               </AttachmentContent>
               <AttachmentActions className="pr-3 text-muted-foreground">
                 {source.ready ? (
                   <CheckIcon aria-hidden className="size-4" />
                 ) : (
-                  <Loader2Icon
-                    aria-hidden
-                    className="size-4 animate-spin motion-reduce:animate-none"
-                  />
+                  <Loader2Icon aria-hidden className="size-4" />
                 )}
               </AttachmentActions>
             </Attachment>

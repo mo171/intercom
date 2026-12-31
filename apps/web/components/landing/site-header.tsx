@@ -24,7 +24,7 @@ const watchedIds = navLinks
 const pillEdge =
   "ring-black/10 group-data-past/header:ring-1 dark:group-data-past/header:ring-0";
 
-export function SiteHeader() {
+export function SiteHeader({ signedIn }: { signedIn: boolean }) {
   const { current, past } = useCurrentSection(watchedIds);
   const currentHref = current
     ? navLinks.find((link) => sectionId(link.href) === current)?.href
@@ -68,12 +68,11 @@ export function SiteHeader() {
         ))}
       </nav>
 
-      {/* Shown once the session is known. Its column keeps the nav in place. */}
       <div className="hidden items-center gap-[clamp(18px,2.8vw,28px)] nav:flex lg:justify-self-start">
-        <AccountButton className="animate-appear-in-place motion-reduce:animate-none" />
+        <AccountButton signedIn={signedIn} />
       </div>
 
-      <MobileMenu currentHref={currentHref} />
+      <MobileMenu signedIn={signedIn} currentHref={currentHref} />
     </header>
   );
 }
