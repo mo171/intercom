@@ -30,14 +30,16 @@ Its window grows out of the button's corner in 0.3 s with a slight overshoot and
 
 ## Landing page and dashboard layout (second round)
 
-| What you feel                    | Measured                               | Cause and fix                                                                                     |
-| -------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The background comes in late     | 13.9 MB, 21 s to download              | Hosted elsewhere and huge. Now 1 MB (0.2 MB on phones) from our own server, cached for a year     |
-| Everything waits after a reload  | 0.6 s freeze before the first frame    | The pixel font stored 433,000 points. Its squares are merged now: 10,000 points, same look        |
-| The Dashboard button comes late  | After the page's scripts and a request | The server picks the button, so it's in the first frame, in the phone menu too                    |
-| White flash between two sections | 3 of 6 fast scrolls                    | The browser couldn't paint in time. See "Keeping scrolling clean" in DESIGN.md                    |
-| Cards pop up while scrolling     | Every section                          | They faded in while already on screen. They don't animate any more                                |
-| Empty space beside the content   | Up to a third of the page              | Pages were capped at 64rem. They have a second column with something useful in it (`PageColumns`) |
+| What you feel                     | Measured                                                     | Cause and fix                                                                                                                                                            |
+| --------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The background comes in late      | 13.9 MB, 21 s to download                                    | Hosted elsewhere and huge. Now 1 MB (0.2 MB on phones) from our own server, cached for a year                                                                            |
+| Everything waits after a reload   | 0.6 s freeze before the first frame                          | The pixel font stored 433,000 points. Its squares are merged now: 10,000 points, same look                                                                               |
+| The Dashboard button comes late   | After the page's scripts and a request                       | The server picks the button, so it's in the first frame, in the phone menu too                                                                                           |
+| White flash between two sections  | The whole browser window vanished for a frame, on every pass | Windows gives a plain video a screen layer of its own and drops it when the video scrolls away. The video has a filter now, so it is drawn into the page: 0 in 32 passes |
+| Blank areas on a very fast scroll | 3 of 6 fast scrolls                                          | The browser could not paint in time. See "Keeping scrolling clean" in DESIGN.md                                                                                          |
+| A click seems to do nothing       | Up to seconds in dev                                         | Every link, page and pane shows the shadcn `Spinner` while it loads                                                                                                      |
+| Cards pop up while scrolling      | Every section                                                | They faded in while already on screen. They don't animate any more                                                                                                       |
+| Empty space beside the content    | Up to a third of the page                                    | Pages were capped at 64rem. They have a second column with something useful in it (`PageColumns`)                                                                        |
 
 ## Limits to hold (production build)
 

@@ -166,7 +166,16 @@ A fast scroll shows the bare page wherever the browser hasn't painted yet, so an
 - No blend modes, and no rounded clipping around a whole page. Bake the result into the picture instead.
 - No generated SVG avatars: they run blur filters on every paint. `pnpm avatars:landing` draws them once as small pictures.
 - Shadows stay under a 24px blur. The background video rests while it's off screen.
+- A full-size video always gets a filter (`background-video.tsx` says why). Without it the whole browser window blinks on Windows when the video scrolls away. Hidden browsers don't show this: record the real screen.
 - The background video is in `public/media` and cached for a year, so a new one needs a new file name.
+
+### Waiting
+
+Everything that waits shows the shadcn `Spinner` (`components/ui/spinner.tsx`), never a hand-made one.
+
+- A link: `LinkPendingIcon` or `LinkPendingLabel` (`components/link-pending.tsx`).
+- A page or a pane: `loading.tsx` with `PageSkeleton`, or `LoadingArea`. They wait 160ms, so something quick never blinks.
+- The app and the landing page: the logo with a spinner under it.
 
 ### Moving between pages
 
