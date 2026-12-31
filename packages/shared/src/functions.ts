@@ -31,6 +31,9 @@ export const triggerEnvelopeSchema = z.object({
   invocation_id: z.string(),
   trigger: z.object({ type: z.string(), id: z.string(), name: z.string() }),
   data: z.record(z.string(), z.unknown()),
+  /** Earlier deliveries of this event that failed. Neon keeps the last few. */
+  previous_attempts: z.array(z.unknown()).default([]),
+  previous_attempts_omitted: z.number().int().default(0),
 });
 export type TriggerEnvelope = z.infer<typeof triggerEnvelopeSchema>;
 

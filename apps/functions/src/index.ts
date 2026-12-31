@@ -21,6 +21,9 @@ import { regenerateSuggestedQuestions } from "./suggested-questions";
 // Neon strips client-sent X-Neon-* headers at the edge, so this proves a trigger call.
 const TRIGGER_HEADER = "X-Neon-Trigger-Invocation-Id";
 
+/** Five more tries over about an hour. Each one wakes the database. */
+const RETRY_WAITS_SECONDS = [60, 300, 900, 900, 900];
+
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();
 }
@@ -64,6 +67,9 @@ async function handleSourceUploaded(request: Request): Promise<Response> {
   if (!data.success) return status(400, { error: "invalid_body" });
   const { bucket_name: bucket, object_key: key } = data.data;
   const invocationId = envelope.data.invocation_id;
+  const attempt =
+    envelope.data.previous_attempts.length +
+    envelope.data.previous_attempts_omitted;
 
   const parsed = parseSourceStorageKey(key);
   if (bucket !== uploadsBucket() || !parsed) {
@@ -88,40 +94,53 @@ async function handleSourceUploaded(request: Request): Promise<Response> {
     return status(202, { ignored: true });
   }
 
-  inBackground(
-    "source_uploaded",
-    { invocationId, workspaceId, sourceId },
-    async () => {
-      const [head, state] = await Promise.all([
-        headUpload(key),
-        getSourceIngestState(workspaceId, sourceId),
-      ]);
-      if (!head || !state) {
-        logInfo("source_uploaded.ignored", {
-          invocationId,
-          workspaceId,
-          sourceId,
-          reason: head ? "source_gone" : "object_missing",
-        });
-        return;
-      }
-      if (
-        state.status === "ready" &&
-        state.error === null &&
-        head.etag &&
-        state.ingestedEtag === head.etag
-      ) {
-        logInfo("source_uploaded.duplicate", {
-          invocationId,
-          workspaceId,
-          sourceId,
-        });
-        return;
-      }
-      await ingestSource(workspaceId, sourceId);
-    },
-  );
-  return status(202, { accepted: true });
+  const [head, state] = await Promise.all([
+    headUpload(key),
+    getSourceIngestState(workspaceId, sourceId),
+  ]);
+  if (!head || !state) {
+    logInfo("source_uploaded.ignored", {
+      invocationId,
+      workspaceId,
+      sourceId,
+      reason: head ? "source_gone" : "object_missing",
+    });
+    return status(202, { ignored: true });
+  }
+  if (
+    state.status === "ready" &&
+    state.error === null &&
+    head.etag &&
+    state.ingestedEtag === head.etag
+  ) {
+    logInfo("source_uploaded.duplicate", {
+      invocationId,
+      workspaceId,
+      sourceId,
+    });
+    return status(200, { duplicate: true });
+  }
+
+  // Answered when the work is done, not before: a 503 is how Neon learns that
+  // it should deliver this event again.
+  const wait = RETRY_WAITS_SECONDS[attempt];
+  const result = await ingestSource(workspaceId, sourceId, {
+    willRetry: wait !== undefined,
+  });
+  if (result === "retry") {
+    logInfo("source_uploaded.retry", {
+      invocationId,
+      workspaceId,
+      sourceId,
+      attempt: attempt + 1,
+      waitSeconds: wait ?? 0,
+    });
+    return Response.json(
+      { error: "try_again" },
+      { status: 503, headers: { "Retry-After": String(wait) } },
+    );
+  }
+  return status(200, { done: true });
 }
 
 async function handleIngestText(request: Request): Promise<Response> {

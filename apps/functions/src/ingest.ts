@@ -59,6 +59,16 @@ async function loadContent(claim: IngestClaim): Promise<Content> {
   }
 }
 
+/** `retry`: it failed for a passing reason, and the caller said it will try again. */
+export type IngestResult = "done" | "retry";
+
+/** The file isn't the problem, so the same run may work later. */
+function isTemporary(error: unknown): boolean {
+  return (
+    !(error instanceof IngestError) || error.reason === INGEST_REASONS.embedding
+  );
+}
+
 /**
  * Parses, chunks and embeds the source's current content, then swaps it in.
  * Safe to run twice or concurrently: only the run that claimed last writes.
@@ -66,11 +76,12 @@ async function loadContent(claim: IngestClaim): Promise<Content> {
 export async function ingestSource(
   workspaceId: string,
   sourceId: string,
-): Promise<void> {
+  { willRetry = false }: { willRetry?: boolean } = {},
+): Promise<IngestResult> {
   const claim = await claimSourceIngest(workspaceId, sourceId);
   if (!claim) {
     logInfo("ingest.gone", { workspaceId, sourceId });
-    return;
+    return "done";
   }
   await publishSourceUpdated(workspaceId, claim.source);
   const started = Date.now();
@@ -112,7 +123,7 @@ export async function ingestSource(
         sourceId,
         revision: claim.revision,
       });
-      return;
+      return "done";
     }
     logInfo("ingest.ready", {
       workspaceId,
@@ -124,8 +135,12 @@ export async function ingestSource(
     });
     await publishSourceUpdated(workspaceId, completed);
   } catch (error) {
-    const reason =
-      error instanceof IngestError ? error.reason : INGEST_REASONS.generic;
+    const retry = willRetry && isTemporary(error);
+    const reason = retry
+      ? INGEST_REASONS.retrying
+      : error instanceof IngestError
+        ? error.reason
+        : INGEST_REASONS.generic;
     if (!(error instanceof IngestError)) {
       logError(
         "ingest",
@@ -145,16 +160,19 @@ export async function ingestSource(
         sourceId,
         revision: claim.revision,
       });
-      return;
+      return "done";
     }
     logInfo("ingest.failed", {
       workspaceId,
       sourceId,
       revision: claim.revision,
       reason: errorMessage(error),
+      retry,
     });
     await publishSourceUpdated(workspaceId, failed);
+    if (retry) return "retry";
   }
 
   await regenerateSuggestedQuestions(workspaceId);
+  return "done";
 }

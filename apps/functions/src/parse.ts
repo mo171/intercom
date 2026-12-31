@@ -23,6 +23,8 @@ export const INGEST_REASONS = {
     "We couldn't process this source right now. Upload or save it again in a minute.",
   generic:
     "Something went wrong while processing this source. Upload or save it again.",
+  retrying:
+    "We couldn't process this source right now. We'll try again in a few minutes.",
 } as const;
 
 export function normalizeWhitespace(text: string): string {
