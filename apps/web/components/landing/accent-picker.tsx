@@ -63,10 +63,10 @@ export function AccentPicker({ accents }: { accents: Accent[] }) {
             key={name}
             value={name}
             aria-label={name}
-            className="size-9 min-w-9 rounded-full p-0 hover:bg-transparent aria-pressed:bg-transparent aria-pressed:ring-2 aria-pressed:ring-foreground"
+            className="group/swatch size-9 min-w-9 rounded-full p-0 transition-shadow duration-200 hover:bg-transparent aria-pressed:bg-transparent aria-pressed:ring-2 aria-pressed:ring-foreground"
           >
             <span
-              className="size-6 rounded-full"
+              className="size-6 rounded-full transition-[scale] duration-200 ease-out-expo group-hover/swatch:scale-115 group-active/swatch:scale-95"
               style={{ backgroundColor: hex }}
             />
           </ToggleGroupItem>

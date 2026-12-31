@@ -54,7 +54,7 @@ export function AccountButton({
         // The white glow only works on the first screen's dark video.
         className={cn(
           className,
-          "group-data-past/header:bg-primary group-data-past/header:text-primary-foreground group-data-past/header:shadow-soft",
+          "group-data-past/header:bg-primary group-data-past/header:text-primary-foreground group-data-past/header:shadow-soft group-data-past/header:hover:bg-primary/85",
           onLight &&
             "bg-black text-white shadow-soft hover:bg-black/85 hover:shadow-soft",
         )}

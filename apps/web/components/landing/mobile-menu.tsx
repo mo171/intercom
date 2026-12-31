@@ -71,7 +71,7 @@ export function MobileMenu({
               key={link.label}
               variant="nav"
               size="pill"
-              className="text-base aria-[current=page]:after:bottom-2"
+              className="text-base hover:bg-black/5 active:bg-black/8 aria-[current=page]:after:bottom-2"
               nativeButton={false}
               render={<Link href={link.href} onClick={() => setOpen(false)} />}
               aria-current={link.href === currentHref ? "page" : undefined}

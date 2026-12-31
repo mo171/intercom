@@ -25,7 +25,13 @@ import {
   MessageContent,
   MessageHeader,
 } from "@/components/ui/message";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tabs,
+  TabsContent,
+  TabsIndicator,
+  TabsList,
+  TabsTrigger,
+} from "@/components/ui/tabs";
 import { Trace, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { WidgetAvatar } from "@/components/widget/widget-avatar";
 import { cn } from "@/lib/utils";
@@ -58,13 +64,13 @@ export function ShowcaseDemo({
       <TabsList
         variant="line"
         aria-label="What the agent does"
-        className="grid w-full grid-cols-3 gap-2 p-0 group-data-horizontal/tabs:h-auto md:gap-6"
+        className="relative grid w-full grid-cols-3 gap-2 p-0 group-data-horizontal/tabs:h-auto md:gap-6"
       >
         {showcase.scenarios.map((scenario) => (
           <TabsTrigger
             key={scenario.id}
             value={scenario.id}
-            className="h-full flex-col items-start justify-start gap-1 rounded-lg px-0 pt-3 pb-1 text-left whitespace-normal before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-border group-data-horizontal/tabs:after:top-0 group-data-horizontal/tabs:after:bottom-auto"
+            className="h-full flex-col items-start justify-start gap-1 rounded-lg px-0 pt-3 pb-1 text-left whitespace-normal before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-border before:transition-colors after:hidden hover:before:bg-foreground/35"
           >
             <span className="text-[15px] md:text-lg">{scenario.title}</span>
             <span className="hidden text-sm font-normal text-pretty text-muted-foreground md:block">
@@ -72,6 +78,7 @@ export function ShowcaseDemo({
             </span>
           </TabsTrigger>
         ))}
+        <TabsIndicator className="top-0 bottom-auto" />
       </TabsList>
 
       <div className="relative isolate overflow-hidden rounded-3xl bg-black ring-1 ring-foreground/10">
@@ -91,6 +98,9 @@ export function ShowcaseDemo({
     </Tabs>
   );
 }
+
+/** The windows stay put when you switch scenario, only what's in them changes. */
+const swapClass = "animate-swap motion-reduce:animate-none";
 
 const windowClass =
   "overflow-hidden rounded-2xl bg-background text-foreground shadow-window ring-1 ring-foreground/10";
@@ -138,7 +148,12 @@ function InboxWindow({
           <StateBadge state={scenario.state} />
         </div>
 
-        <div className="hidden min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 md:flex">
+        <div
+          className={cn(
+            "hidden min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 md:flex",
+            swapClass,
+          )}
+        >
           {scenario.messages.map((message, i) => (
             <InboxMessage key={i} message={message} avatars={avatars} />
           ))}
@@ -146,7 +161,7 @@ function InboxWindow({
 
         <div className="flex flex-col gap-2.5 bg-muted/40 p-4 md:border-t">
           <p className="text-xs font-medium">How the agent handled this</p>
-          <Trace className="gap-1.5">
+          <Trace className={cn("gap-1.5", swapClass)}>
             <HandlingLine icon={<MessageCircleQuestionIcon />}>
               {scenario.handling.classification}
             </HandlingLine>
@@ -341,9 +356,11 @@ function WidgetWindow({
         <WidgetReply name={demoStore.agentName} avatar={avatars.agent}>
           {demoStore.greeting}
         </WidgetReply>
-        {scenario.messages.map((message, i) => (
-          <WidgetMessage key={i} message={message} avatars={avatars} />
-        ))}
+        <div className={cn("flex flex-col gap-3", swapClass)}>
+          {scenario.messages.map((message, i) => (
+            <WidgetMessage key={i} message={message} avatars={avatars} />
+          ))}
+        </div>
       </div>
 
       <div className="px-3 pb-3" aria-hidden>

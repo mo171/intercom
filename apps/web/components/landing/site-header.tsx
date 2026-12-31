@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { LogoMark } from "@/components/brand/logo-mark";
-import { Button } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { AccountButton } from "./account-button";
 import { navLinks } from "./content";
 import { MobileMenu } from "./mobile-menu";
+import { NavPill } from "./nav-pill";
 import { FIRST_SCREEN_ID, useCurrentSection } from "./use-current-section";
 
 /** Links to other pages, like the docs, have no section to follow. */
@@ -39,34 +39,14 @@ export function SiteHeader({ signedIn }: { signedIn: boolean }) {
         href="/"
         aria-label="MovinDesk home"
         className={cn(
-          "grid size-12 shrink-0 place-items-center rounded-full bg-white text-black shadow-soft transition-transform duration-300 ease-out-expo outline-none hover:scale-104 focus-visible:ring-3 focus-visible:ring-white/50 nav:size-[clamp(40px,4.4vw,46px)] lg:justify-self-end",
+          "logo-ripple grid size-12 shrink-0 place-items-center rounded-full bg-white text-black shadow-soft transition-[scale] duration-300 ease-out-expo outline-none hover:scale-104 focus-visible:ring-3 focus-visible:ring-white/50 active:scale-97 nav:size-[clamp(40px,4.4vw,46px)] lg:justify-self-end",
           pillEdge,
         )}
       >
         <LogoMark className="size-[72%]" />
       </Link>
 
-      <nav
-        aria-label="Main"
-        className={cn(
-          "hidden h-[clamp(44px,5.2vw,48px)] w-[390px] items-center justify-between rounded-full bg-white px-2 py-1 shadow-soft nav:flex lg:w-[444px]",
-          pillEdge,
-        )}
-      >
-        {navLinks.map((link) => (
-          <Button
-            key={link.label}
-            variant="nav"
-            size="pill"
-            className="h-full px-2.5 lg:px-3"
-            nativeButton={false}
-            render={<Link href={link.href} />}
-            aria-current={link.href === currentHref ? "page" : undefined}
-          >
-            {link.label}
-          </Button>
-        ))}
-      </nav>
+      <NavPill currentHref={currentHref} className={pillEdge} />
 
       <div className="hidden items-center gap-[clamp(18px,2.8vw,28px)] nav:flex lg:justify-self-start">
         <AccountButton signedIn={signedIn} />
