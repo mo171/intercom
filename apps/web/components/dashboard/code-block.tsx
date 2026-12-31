@@ -49,7 +49,16 @@ function highlightLine(line: string): ReactNode[] {
   return nodes;
 }
 
-export function CodeBlock({ code, label }: { code: string; label: string }) {
+export function CodeBlock({
+  code,
+  label,
+  copyable = true,
+}: {
+  code: string;
+  label: string;
+  /** Off for example snippets that wouldn't work if pasted. */
+  copyable?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const lines = code.split("\n");
 
@@ -82,20 +91,22 @@ export function CodeBlock({ code, label }: { code: string; label: string }) {
           />
           {label}
         </span>
-        <Button
-          type="button"
-          variant="form-ghost"
-          size="sm"
-          className="gap-1.5 rounded-md px-2 text-xs"
-          onClick={copy}
-        >
-          {copied ? (
-            <CheckIcon data-icon="inline-start" aria-hidden />
-          ) : (
-            <CopyIcon data-icon="inline-start" aria-hidden />
-          )}
-          {copied ? "Copied" : "Copy"}
-        </Button>
+        {copyable ? (
+          <Button
+            type="button"
+            variant="form-ghost"
+            size="sm"
+            className="gap-1.5 rounded-md px-2 text-xs"
+            onClick={copy}
+          >
+            {copied ? (
+              <CheckIcon data-icon="inline-start" aria-hidden />
+            ) : (
+              <CopyIcon data-icon="inline-start" aria-hidden />
+            )}
+            {copied ? "Copied" : "Copy"}
+          </Button>
+        ) : null}
       </figcaption>
       <pre className="overflow-x-auto py-3.5 font-mono text-[13px]/6">
         <code className="grid">
