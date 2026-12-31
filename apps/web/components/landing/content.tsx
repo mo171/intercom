@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BookOpenIcon, ShieldCheckIcon, UserRoundIcon } from "lucide-react";
+import { routes } from "@/lib/routes";
 
 export type NavLink = { label: string; href: string };
 
@@ -27,6 +28,7 @@ export const navLinks: NavLink[] = [
   { label: "Product", href: `#${sections.product}` },
   { label: "How it works", href: `#${sections.howItWorks}` },
   { label: "Pricing", href: `#${sections.pricing}` },
+  { label: "Docs", href: routes.docs },
 ];
 
 export const signInLabel = "Sign in";
