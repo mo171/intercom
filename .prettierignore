@@ -9,3 +9,4 @@ packages/db/migrations/
 .claude/
 .wrangler/
 apps/realtime/worker-configuration.d.ts
+rag/
