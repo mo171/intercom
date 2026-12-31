@@ -242,8 +242,17 @@ def load_docx(path: Path, options: LoadOptions) -> list[Document]:
         else:
             parts.append(text)
 
-    metadata = {**base_metadata(path), "title": doc.core_properties.title or path.stem}
-    return [Document(page_content="\n\n".join(parts), metadata=metadata)]
+    title = doc.core_properties.title or path.stem
+    text = "\n\n".join(parts)
+    documents = [Document(page_content=text, metadata={**base_metadata(path), "title": title})]
+    images = [rel.target_part.blob for rel in doc.part.rels.values()
+              if rel.reltype.endswith("/image") and not rel.is_external] if options.pictures else []
+    for blob in images:
+        picture = picture_document(blob, base_metadata(path),
+                                   f"{path.name}: {title}. It begins with:\n{text[:800]}", options)
+        if picture is not None:
+            documents.append(picture)
+    return documents
 
 
 HTML_NOISE = ["script", "style", "nav", "header", "footer", "aside", "form", "noscript"]

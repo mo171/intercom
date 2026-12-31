@@ -17,20 +17,16 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.retrievers import BaseRetriever
 from langgraph.config import get_stream_writer
 
-from app.generation.answer import CannotAnswer, write_answer
+from app.generation.answer import CannotAnswer, write_answer, write_draft
 from app.generation.generator import choose, understand
-from app.generation.replies import fixed_reply, short_reply
+from app.generation.replies import fixed_reply, short_reply, without_model
 from app.graph.state import ChatState, Outcome, Reason
 from app.guardrails import find_injection
+from app.providers.errors import provider_problem
 
 
 def count(n: int, word: str) -> str:
     return f"{n} {word}" + ("" if n == 1 else "s")
-
-
-def model_name(llm: BaseChatModel) -> str:
-    name = getattr(llm, "model_name", "") or getattr(llm, "model", "") or type(llm).__name__
-    return name.removeprefix("models/")
 
 
 def decided(outcome: Outcome, reason: Reason | None = None) -> None:
@@ -63,9 +59,18 @@ def make_understand_node(llm: BaseChatModel, timeout: float):
         if tricks := find_injection(state["message"]):  # free, and no model reads it
             return {"kind": "off_topic", "actions": [f"understand → a trick: {tricks[0].kind}"],
                     } | reply("declined", fixed_reply("off_topic", persona))
-        async with asyncio.timeout(timeout):
-            found = await understand(llm, persona, state.get("history") or (), state["message"])
-        update = {"kind": found.kind, "questions": found.questions, "model": model_name(llm)}
+        try:
+            async with asyncio.timeout(timeout):
+                found = await understand(llm, persona, state.get("history") or (),
+                                         state["message"])
+        except Exception as error:
+            text = without_model(state["message"], persona) if provider_problem(error) else None
+            if text is None:
+                raise
+            return {"kind": "small_talk", "questions": [],
+                    "actions": ["understand → small talk, without a model"],
+                    } | reply("small_talk", text)
+        update = {"kind": found.kind, "questions": found.questions}
         if found.kind == "support_question":
             return update | {"actions": [f"understand → {count(len(found.questions), 'question')}"]}
         if found.kind == "human_request":
@@ -75,6 +80,17 @@ def make_understand_node(llm: BaseChatModel, timeout: float):
             outcome, short_reply(found.kind, found.reply, persona))
 
     return understand_message
+
+
+def make_read_node(llm: BaseChatModel, timeout: float):
+    async def read_message(state: ChatState) -> dict:
+        """For a draft: what to look up. Nothing is declined or handed off, a person is here."""
+        async with asyncio.timeout(timeout):
+            found = await understand(llm, state["persona"], state.get("history") or (),
+                                     state["message"])
+        return {"kind": found.kind, "questions": found.questions, "documents": []}
+
+    return read_message
 
 
 # ---------------------------------------------------------------
@@ -108,7 +124,7 @@ def make_search_node(retriever: BaseRetriever, limit: int, timeout: float):
 # 3. Choose the passages that truly help
 # ---------------------------------------------------------------
 def make_choose_node(llm: BaseChatModel, top_k: int, min_score: float, max_retries: int,
-                     timeout: float):
+                     timeout: float, drafting: bool = False):
     async def choose_passages(state: ChatState) -> dict:
         candidates, next_search = state["candidates"], ""
         documents: list[Document] = []
@@ -125,6 +141,8 @@ def make_choose_node(llm: BaseChatModel, top_k: int, min_score: float, max_retri
         elif next_search and next_search not in state["searches"] and (
                 len(state["searches"]) - len(state["questions"]) < max_retries):
             return update | {"next_search": next_search, "actions": [line, "search again"]}
+        elif drafting:
+            return update | {"actions": [line]}
         else:
             settled = handoff("no_relevant_knowledge", "nothing about this in the documents")
         return update | settled | {"actions": [line, *settled["actions"]]}
@@ -157,3 +175,13 @@ def make_answer_node(llm: BaseChatModel, redact_kinds: Sequence[str], timeout: f
                 "actions": [f"answer → {count(len(written.citations), 'citation')}"]}
 
     return answer
+
+
+def make_draft_node(llm: BaseChatModel, timeout: float):
+    async def draft(state: ChatState) -> dict:
+        async with asyncio.timeout(timeout):
+            return {"text": await write_draft(
+                llm, state["persona"], state.get("history") or (), state["message"],
+                state["documents"], say=said)}
+
+    return draft

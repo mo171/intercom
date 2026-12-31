@@ -184,7 +184,7 @@ def api(settings):
 
     class Disk:
         def read(self, key, max_bytes):
-            return StoredFile(disk[key], None)
+            return StoredFile(disk[key.split("/")[-1]], None)
 
     llm = RuleLLM(rules=[("You sort the latest message", understood_json("How long are returns?")),
                          ("You check search results", choice_json(1, 2, 3)),
@@ -195,7 +195,7 @@ def api(settings):
         for name, workspace, group in [("shop", SHOP, "everyone"), ("hr", SHOP, "hr"),
                                        ("other", OTHER, "everyone")]:
             ids[name] = store.add_source(UUID(workspace), "policy.md", group=group,
-                                         storage_key=f"{name}.md")
+                                         storage_key=f"{workspace}/{name}.md")
             done = client.post("/v1/ingest", headers=bearer(workspace, "ingest"),
                                json={"source_id": str(ids[name])})
             assert done.json()["status"] == "ready", done.text

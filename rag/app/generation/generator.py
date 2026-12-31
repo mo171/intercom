@@ -126,6 +126,28 @@ async def choose(llm: BaseChatModel, questions: Sequence[str], documents: Sequen
 
 
 # ---------------------------------------------------------------
+# Questions to tap before typing
+# ---------------------------------------------------------------
+SAMPLE_CHARS = 24_000
+
+
+class Suggestions(BaseModel):
+    questions: list[str]
+
+
+async def suggest_questions(llm: BaseChatModel, documents: Sequence[Document], *, count: int = 4,
+                            length: int = 80) -> list[str]:
+    reply = await structured(llm, "suggested_questions", Suggestions).ainvoke({
+        "count": count, "length": length, "passages": format_context(documents)[:SAMPLE_CHARS]})
+    questions: dict[str, str] = {}
+    for question in read_reply(reply.text, Suggestions).questions:
+        question = " ".join(question.split()).strip("\"'“”")
+        if question and len(question) <= length:
+            questions.setdefault(question.lower(), question)
+    return list(questions.values())[:count]
+
+
+# ---------------------------------------------------------------
 # Parked for version 2: text-to-SQL
 # ---------------------------------------------------------------
 def write_sql(llm: BaseChatModel, question: str, schema: str, feedback: str = "") -> str:

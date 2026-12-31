@@ -1,0 +1,7 @@
+# Only what the image needs. Never .env, never test or sample data.
+*
+!pyproject.toml
+!uv.lock
+!app
+!prompts
+**/__pycache__

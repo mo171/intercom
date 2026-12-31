@@ -18,6 +18,8 @@ For a support_question: what to look up, as complete questions that make sense w
 conversation ("it", "them" and "there" replaced by what they mean). One question for each
 separate thing the visitor asks, at most 3, usually 1. Keep names, codes and numbers exactly as
 the visitor wrote them. Never answer, and never add anything they didn't ask.
+People often send several short messages in a row. When the conversation ends with messages from
+the visitor that nobody has replied to, include what they ask as well: they still want to know.
 For every other kind: an empty list.
 
 # reply

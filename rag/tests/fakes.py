@@ -258,11 +258,11 @@ def filled_store(settings, *paths: Path, workspace: UUID = WORKSPACE, llm=None) 
 
     class Disk:
         def read(self, key: str, max_bytes: int) -> StoredFile:
-            return StoredFile(files[key.split(".")[0]].read_bytes(), None)
+            return StoredFile(files[Path(key).stem].read_bytes(), None)
 
     indexer = Indexer(store, Disk(), KeywordEmbeddings(), settings, llm)
     for n, path in files.items():
-        source = store.add_source(workspace, path.name, storage_key=n + path.suffix)
+        source = store.add_source(workspace, path.name, storage_key=f"{workspace}/{n}{path.suffix}")
         assert indexer.index(workspace, source).status == "ready", path
     return store
 

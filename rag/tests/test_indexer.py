@@ -72,7 +72,8 @@ def make(settings):
         def file(self, content, name="travel.md", key="f") -> UUID:
             self.files.files[key] = content
             suffix = name.rsplit(".", 1)[-1]
-            return self.store.add_source(SHOP, name, storage_key=f"workspaces/x/{key}.{suffix}")
+            return self.store.add_source(SHOP, name,
+                                         storage_key=f"workspaces/{SHOP}/{key}.{suffix}")
 
         def index(self, source: UUID):
             return self.indexer.index(SHOP, source)
@@ -234,3 +235,9 @@ def test_what_was_left_out_is_written_on_the_source(make):
     long = make.file(b"\n\n".join(b"## H%d\n\ntext" % n for n in range(5)), "long.md", key="g")
     result = make.index(long)
     assert result.chunks == 2 and "only its first 2 passages" in result.notes[0]
+
+
+def test_a_row_that_points_at_another_workspace_s_file_is_not_read(make):
+    make.files.files["f"] = policy(150)
+    source = make.store.add_source(SHOP, "a.md", storage_key=f"workspaces/{UUID(int=9)}/f.md")
+    assert make.index(source).error == MISSING

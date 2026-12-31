@@ -329,3 +329,18 @@ def test_a_reason_from_the_other_process_reaches_the_owner(tmp_path):
     path.write_bytes(loaders.OLE + b"\x00" * 100)
     with pytest.raises(Unreadable, match=PASSWORD[:30]):
         apart(path)
+
+
+def test_pictures_in_a_word_file_are_described(read):
+    from docx import Document as new_docx
+
+    doc = new_docx()
+    doc.add_heading("Sizes", 1)
+    doc.add_picture(io.BytesIO(picture("chart")))
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    seen = []
+    documents, _ = read("sizes.docx", buffer.getvalue(),
+                        describe=lambda *a: seen.append(a[2]) or "A size chart.")
+    assert [d.metadata["content_type"] for d in documents] == ["text", "image"]
+    assert documents[1].page_content == "A size chart." and "Sizes" in seen[0]

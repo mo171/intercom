@@ -1,0 +1,38 @@
+# The RAG on your own computer, as it runs in the cloud:   docker compose up --build -d
+# Keys come from .env in this folder. The ports are open to this computer only.
+
+x-rag: &rag
+  build: .
+  image: movindesk-rag
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs: ["/tmp:size=256m"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+
+x-env: &env
+  GEMINI_API_KEY: ${GEMINI_API_KEY:?Set it in rag/.env}
+  LLM_MODEL: ${LLM_MODEL:-gemini-3.1-flash-lite}
+  BACKUP_MODELS: ${BACKUP_MODELS:-gemini-3.5-flash-lite,gemini-3.8-flash}
+  DATABASE_URL: ${DATABASE_URL:?Set it in rag/.env}
+  RAG_PUBLIC_KEYS: ${RAG_PUBLIC_KEYS:?Set it in rag/.env}
+  UPLOADS_BUCKET: ${UPLOADS_BUCKET:-uploads}
+  AWS_REGION: ${AWS_REGION:?Set it in rag/.env}
+  AWS_ENDPOINT_URL_S3: ${AWS_ENDPOINT_URL_S3:?Set it in rag/.env}
+  AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:?Set it in rag/.env}
+  AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:?Set it in rag/.env}
+
+services:
+  answer: # chats and drafts
+    <<: *rag
+    environment: { <<: *env, SERVE: answer }
+    ports: ["127.0.0.1:8000:8000"]
+    mem_limit: 1g
+    cpus: 1
+  ingest: # reading files
+    <<: *rag
+    environment: { <<: *env, SERVE: ingest }
+    ports: ["127.0.0.1:8001:8000"]
+    mem_limit: 2g
+    cpus: 1

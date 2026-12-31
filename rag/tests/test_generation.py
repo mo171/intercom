@@ -63,7 +63,7 @@ def test_formatting_does_not_make_a_quote_false():
 def test_only_true_quotes_count_as_evidence():
     quotes = [Quote(passage=1, quote="within 90 days"), Quote(passage=2, quote="costs ₹99"),
               Quote(passage=9, quote="costs ₹99"), Quote(passage=2, quote="3 to 5 working days")]
-    assert decide(quotes, "", True, DOCS) == {2: "costs ₹99"}  # the first true one per passage
+    assert decide(quotes, "", True, DOCS) == {2: "costs ₹99\n3 to 5 working days"}
 
 
 # ---------------------------------------------------------------

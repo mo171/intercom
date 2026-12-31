@@ -1,6 +1,7 @@
 """The model provider: what Google's client is asked for, how uploads are paced, and what
 its failures mean. No network: the client here is a fake."""
 
+import asyncio
 from types import SimpleNamespace
 
 import httpx
@@ -8,6 +9,7 @@ import pytest
 
 from app.providers.embeddings import GeminiEmbeddings, Pacer, get_embeddings, unit
 from app.providers.errors import provider_problem
+from app.providers.llm import get_chat_llm, get_llm
 from tests.fakes import provider_error
 
 
@@ -138,3 +140,26 @@ def test_what_a_failure_means(error, problem):
 def test_no_key_is_a_clear_error(settings):
     with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
         get_embeddings(settings.model_copy(update={"gemini_api_key": None}))
+
+
+def test_a_model_over_its_limit_is_left_alone_for_a_minute(settings, monkeypatch):
+    calls, clock = [], [100.0]
+
+    async def refuse(self, *args, **kwargs):
+        calls.append(1)
+        raise provider_error(429, "RESOURCE_EXHAUSTED")
+
+    monkeypatch.setattr("langchain_google_genai.ChatGoogleGenerativeAI._agenerate", refuse)
+    monkeypatch.setattr("app.providers.llm.time.monotonic", lambda: clock[0])
+    model = get_llm(settings)
+    for passed, asked in ((0, 1), (30, 1), (31, 2)):  # at 0, 30 and 61 seconds
+        clock[0] += passed
+        with pytest.raises(Exception, match="Error calling model"):
+            asyncio.run(model._agenerate([]))
+        assert len(calls) == asked
+
+
+def test_the_backup_models_come_in_order_and_the_first_gets_a_second_chance(settings):
+    chosen = get_chat_llm(settings.model_copy(update={"backup_models": "b, c"}))
+    assert [m.model.split("/")[-1] for m in chosen.runnables] == [settings.llm_model, "b", "c", "b"]
+    assert not hasattr(get_chat_llm(settings.model_copy(update={"backup_models": ""})), "fallbacks")

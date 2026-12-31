@@ -20,8 +20,28 @@ def fixed_reply(kind: Kind, persona: Persona) -> str:
 
 
 def short_reply(kind: Kind, reply: str, persona: Persona) -> str:
-    reply = reply.strip()
+    reply = " ".join(reply.replace("\\n", " ").split())
     rest = reply.replace(name(persona.business), "").replace(name(persona.agent), "")
     if not reply or len(reply) > LONGEST or RISKY.search(rest):
         return fixed_reply(kind, persona)
     return reply
+
+
+# Only whole messages made of these words, so "thanks, but where is my order?" isn't one
+HELLO = r"hi+|hello|hey+|hiya|good (?:morning|afternoon|evening)|namaste|नमस्ते|नमस्कार"
+THANKS = (r"thanks?|thank you|thankyou|thx|ty|cheers|great|perfect|awesome|cool|nice|ok(?:ay)?|"
+          r"got it|so much|a lot|very much|that helped|bye|goodbye|see you|"
+          r"shukriya|dhanyavaad|dhanyawad|धन्यवाद|शुक्रिया")
+PLEASANTRY = re.compile(
+    rf"(?:\s*(?:{HELLO}|{THANKS}|there|again|you)\b[\s,.!👍🙏😊🙂]*)+", re.IGNORECASE)
+GREETING = re.compile(rf"\s*(?:{HELLO})\b", re.IGNORECASE)
+
+
+def without_model(message: str, persona: Persona) -> str | None:
+    """A reply to a plain "hi" or "thanks" when no model can be reached. None: it's more than
+    that, and a person should see it."""
+    if not PLEASANTRY.fullmatch(message.strip()):
+        return None
+    if GREETING.match(message):
+        return fixed_reply("small_talk", persona)
+    return "You're welcome! Is there anything else I can help you with?"

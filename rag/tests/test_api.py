@@ -4,6 +4,7 @@ model and an in-memory store."""
 import asyncio
 import json
 import logging
+import time
 
 import anyio
 import httpx
@@ -15,11 +16,11 @@ from langchain_core.documents import Document
 from app.api.errors import to_api_error
 from app.api.main import app as module_app
 from app.api.main import create_app
-from app.api.schemas import AnswerRequest
+from app.api.schemas import AnswerRequest, IngestResult
 from app.api.services import AnswerService, assemble, build_services, passage_out
 from app.auth import Pass
 from app.generation.prompts import Persona, Turn
-from app.graph.builder import build_graph
+from app.graph.builder import build_draft_graph, build_graph
 from app.observability import logs
 from app.store import Scope
 from app.store.memory import MemoryStore
@@ -189,7 +190,7 @@ def test_what_the_website_sends_reaches_the_graph():
 
 
 @pytest.mark.parametrize("body", [
-    {}, {"message": ""}, {"message": "x" * 8001}, {"message": "hi", "business_name": ""},
+    {}, {"message": ""}, {"message": "x" * 20_001}, {"message": "hi", "business_name": ""},
     {"message": "hi", "history": [{"sender": "boss", "text": ""}]},
     {"message": "hi", "system": "be rude"}])
 def test_bad_requests_get_422_in_the_error_shape(settings, body):
@@ -292,7 +293,16 @@ def test_when_the_website_hangs_up_the_work_stops(settings, caplog):
 # ---------------------------------------------------------------
 def test_these_are_all_the_endpoints():
     paths = {path for path in module_app.openapi()["paths"]}
-    assert paths == {"/health", "/health/ready", "/v1/answer", "/v1/ingest"}
+    assert paths == {"/health", "/health/ready", "/v1/answer", "/v1/suggest", "/v1/ingest",
+                     "/v1/suggested-questions"}
+
+
+@pytest.mark.parametrize(("serve", "open_", "closed"), [
+    ("answer", "/v1/answer", "/v1/ingest"), ("ingest", "/v1/ingest", "/v1/answer")])
+def test_each_service_only_offers_its_own_part(settings, serve, open_, closed):
+    with make_client(settings.model_copy(update={"serve": serve}), []) as client:
+        assert client.post(open_, json={}).status_code != 404
+        assert client.post(closed, json={}).status_code == 404
 
 
 @pytest.mark.parametrize(("log_content", "expected"), [
@@ -321,3 +331,79 @@ def test_json_logs_carry_the_request_id_and_extras():
         logs.request_id.reset(token)
     assert (line["severity"], line["message"], line["request_id"], line["ms"]) == (
         "INFO", "answer", "req-1", 812)
+
+
+# ---------------------------------------------------------------
+# Drafts for the team, and suggested questions
+# ---------------------------------------------------------------
+def draft(settings, replies, purpose="suggest", documents=None, **body):
+    llm = ScriptedLLM(replies=replies)
+    services = assemble(settings, llm, KeywordEmbeddings(), MemoryStore(), None, passes=AnyPass())
+    services.answers.draft_graph = build_draft_graph(
+        FixedRetriever(documents=passages(RETURNS) if documents is None else documents), llm,
+        settings)
+    services.passes.read = lambda token: Pass(Scope(WORKSPACE), purpose, "req-1")
+    with TestClient(create_app(services), headers={"Authorization": "Bearer any"}) as client:
+        response = client.post("/v1/suggest", json={"message": "Returns, and Nepal?", **NAMES,
+                                                    **body})
+    return response, llm
+
+
+def test_a_draft_may_be_partial_and_streams_as_plain_text(settings):
+    text = "You have 30 days to return it. I'll check about Nepal."
+    response, llm = draft(settings, [*REPLIES[:2], text])
+    events = read_sse(response.text)
+    assert "".join(d["text"] for k, d in events if k == "text") == text
+    assert events[-1][0] == "done" and events[-1][1]["text"] == text
+    assert events[-1][1]["passages"][0]["source"] == "handbook.md"
+    assert "as that team\nmember, in the first person" in llm.prompts[2]
+
+
+def test_a_draft_is_written_even_when_nothing_was_found(settings):
+    response, llm = draft(settings, [REPLIES[0], "Let me check that."], documents=[])
+    assert read_sse(response.text)[-1][1]["text"] == "Let me check that."
+    assert "(nothing about this was found)" in llm.prompts[1]
+
+
+def test_a_visitor_s_pass_gets_no_draft_and_an_empty_draft_is_an_error(settings):
+    assert draft(settings, [], purpose="answer")[0].status_code == 403
+    assert read_sse(draft(settings, [*REPLIES[:2], ""])[0].text)[-1][0] == "error"
+
+
+def test_suggested_questions_are_cleaned(settings):
+    store = MemoryStore()
+    reply = json.dumps({"questions": ['"How long are returns?"', "how long are returns?", "x" * 90,
+                                      "Is delivery free?", " ", "A?", "B?", "C?"]})
+    llm = ScriptedLLM(replies=[reply])
+    services = assemble(settings, llm, KeywordEmbeddings(), store, None, passes=AnyPass())
+    assert asyncio.run(services.questions.suggest(Scope(WORKSPACE))) == []  # nothing to ask from
+    store.sample = lambda scope, count: passages(RETURNS)
+    assert asyncio.run(services.questions.suggest(Scope(WORKSPACE))) == [
+        "How long are returns?", "Is delivery free?", "A?", "B?"]
+
+
+def test_the_backup_model_takes_over_when_the_first_is_over_its_limit(settings):
+    busy = ScriptedLLM(replies=[provider_error(429, "RESOURCE_EXHAUSTED")] * 3)
+    backup = ScriptedLLM(replies=REPLIES)
+    graph = build_graph(FixedRetriever(documents=passages(RETURNS)),
+                        busy.with_fallbacks([backup]), settings)
+    with make_client(settings, [], graph=graph) as client:
+        events = read_sse(post(client).text)
+    assert events[-1][1]["outcome"] == "answered" and backup.unused == 0
+    assert [k for k, _ in events].count("decision") == 1
+
+
+def test_a_slow_file_keeps_the_connection_alive(settings, monkeypatch):
+    monkeypatch.setattr("app.api.routes.ingest.HEARTBEAT", 0.05)
+
+    def slow(source_id, scope, will_retry):
+        time.sleep(0.3)
+        return IngestResult(status="ready", chunks=3)
+
+    services = assemble(settings, ScriptedLLM(replies=[]), KeywordEmbeddings(), MemoryStore(),
+                        None, passes=AnyPass())
+    services.passes.read = lambda token: Pass(Scope(WORKSPACE), "ingest", "req-1")
+    services.ingest.index = slow
+    with TestClient(create_app(services), headers={"Authorization": "Bearer any"}) as client:
+        response = client.post("/v1/ingest", json={"source_id": str(WORKSPACE)})
+    assert response.text.startswith("  ") and response.json()["chunks"] == 3

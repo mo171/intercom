@@ -18,6 +18,7 @@ from tests.fakes import (
     answer_json,
     choice_json,
     passages,
+    provider_error,
     run_graph,
     understood_json,
 )
@@ -244,6 +245,22 @@ def test_a_slow_step_fails_instead_of_keeping_the_visitor_waiting(settings):
                         settings.model_copy(update={"step_timeout_seconds": 0.05}))
     with pytest.raises(TimeoutError):
         run_graph(graph, "How long are returns?")
+
+
+@pytest.mark.parametrize(("message", "text"), [
+    ("great, thanks!", "You're welcome! Is there anything else I can help you with?"),
+    ("Hi there", "Hello! How can I help you with Lumen Lamps?"), ("धन्यवाद 🙏", "You're welcome!"),
+    ("ok thank you so much", "You're welcome!")])
+def test_thanks_needs_no_person_when_the_model_is_down(ask, message, text):
+    final, _, _, _ = ask([provider_error(503, "UNAVAILABLE")], message)
+    assert final["outcome"] == "small_talk" and final["text"].startswith(text)
+
+
+@pytest.mark.parametrize("message", [
+    "thanks, but where is my order?", "return a lamp", "help", "?"])
+def test_anything_more_fails_and_goes_to_a_person(ask, message):
+    with pytest.raises(RuntimeError):
+        ask([provider_error(503, "UNAVAILABLE")], message)
 
 
 # ---------------------------------------------------------------

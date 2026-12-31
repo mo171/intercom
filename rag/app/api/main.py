@@ -77,8 +77,11 @@ def create_app(services: Services | None = None) -> FastAPI:
     add_error_handlers(app)
     app.include_router(health.router)
     # Each of these routes takes a pass made for it (deps.py)
-    app.include_router(answer.router)
-    app.include_router(ingest.router)
+    serve = services.settings.serve if services else get_settings().serve
+    if serve in ("all", "answer"):
+        app.include_router(answer.router)
+    if serve in ("all", "ingest"):
+        app.include_router(ingest.router)
     return app
 
 

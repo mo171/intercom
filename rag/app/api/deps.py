@@ -44,4 +44,5 @@ def pass_for(purpose: Purpose) -> Callable[..., Pass]:
 
 
 AnswerPass = Annotated[Pass, Depends(pass_for("answer"))]
+SuggestPass = Annotated[Pass, Depends(pass_for("suggest"))]
 IngestPass = Annotated[Pass, Depends(pass_for("ingest"))]

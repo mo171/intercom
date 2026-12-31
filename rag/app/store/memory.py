@@ -4,6 +4,7 @@ little differently from Postgres; tests/db checks the real one."""
 import json
 import math
 from dataclasses import dataclass, field, replace
+from itertools import zip_longest
 from uuid import UUID, uuid4
 
 from langchain_core.documents import Document
@@ -55,6 +56,12 @@ class MemoryStore:
         by_meaning = [doc for doc, _ in near[:k]]
         by_keywords = BM25([doc for doc, _ in mine]).search(question, k)
         return reciprocal_rank_fusion([by_meaning, by_keywords])[:k]
+
+    def sample(self, scope: Scope, count: int) -> list[Document]:
+        mine = [row.chunks for row in self.sources.values()
+                if row.workspace_id == scope.workspace_id and row.group in scope.groups]
+        return [d for row in zip_longest(*mine) for d in row
+                if d is not None and not d.metadata.get("suspicious")][:count]
 
     def claim(self, workspace_id: UUID, source_id: UUID) -> Claim | None:
         row = self.sources.get(source_id)

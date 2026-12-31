@@ -23,9 +23,10 @@ from contextlib import aclosing
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
-from app.api.deps import AnswerPass, ServicesDep
+from app.api.deps import AnswerPass, ServicesDep, SuggestPass
 from app.api.errors import error_body, to_api_error
-from app.api.schemas import AnswerRequest
+from app.api.schemas import AnswerRequest, SuggestRequest
+from app.auth import Pass
 from app.observability import logs
 
 router = APIRouter(tags=["answer"])
@@ -36,23 +37,36 @@ def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-@router.post("/v1/answer", response_class=StreamingResponse,
-             responses={200: {"content": {"text/event-stream": {}},
-                              "description": "Server-Sent Events: decision, text, then done"}})
-async def answer(body: AnswerRequest, services: ServicesDep, caller: AnswerPass,
-                 request: Request) -> StreamingResponse:
+def streamed(pieces: AsyncIterator[tuple[str, dict]], caller: Pass,
+             request: Request) -> StreamingResponse:
     async def events() -> AsyncIterator[str]:
         try:
-            async with aclosing(services.answers.stream(body, caller)) as stream:
+            async with aclosing(pieces) as stream:
                 async for event, data in stream:
                     yield sse(event, data)
         except Exception as exc:
             # The 200 status and headers are already sent: the error travels as an event.
             error = to_api_error(exc)
             if error.status >= 500:
-                logs.api.error("answer %s failed", caller.request_id, exc_info=exc)
+                logs.api.error("request %s failed", caller.request_id, exc_info=exc)
             yield sse("error", error_body(error, request)["error"])
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
                                       "X-Accel-Buffering": "no"})  # proxies: don't buffer
+
+
+SSE = {200: {"content": {"text/event-stream": {}}, "description": "Server-Sent Events"}}
+
+
+@router.post("/v1/answer", response_class=StreamingResponse, responses=SSE)
+async def answer(body: AnswerRequest, services: ServicesDep, caller: AnswerPass,
+                 request: Request) -> StreamingResponse:
+    return streamed(services.answers.stream(body, caller), caller, request)
+
+
+@router.post("/v1/suggest", response_class=StreamingResponse, responses=SSE)
+async def suggest(body: SuggestRequest, services: ServicesDep, caller: SuggestPass,
+                  request: Request) -> StreamingResponse:
+    """A draft for a team member: `text` events, then `done` (or `error`)."""
+    return streamed(services.answers.draft(body, caller), caller, request)

@@ -105,7 +105,7 @@ def ask(graph, question: str, prices=None, scope=None, run=asyncio.run) -> tuple
         "cost_usd": usage.cost_usd, "tokens": usage.input_tokens + usage.output_tokens,
         "model_calls": usage.calls,
         "steps": {n: round(ms) for n, ms in usage.node_ms().items()},
-        "model": state.get("model"),
+        "model": tracker.calls[-1].model if tracker.calls else None,
     }
     return result, documents
 
@@ -118,12 +118,12 @@ def index_folder(folder: Path, settings: Settings, llm, embeddings):
 
     class Folder:
         def read(self, key: str, max_bytes: int) -> StoredFile:
-            return StoredFile((folder / key).read_bytes(), None)
+            return StoredFile((folder / Path(key).name).read_bytes(), None)
 
     store, workspace, chunks = MemoryStore(), uuid4(), 0
     indexer = Indexer(store, Folder(), embeddings, settings, llm)
     for path in sorted(folder.iterdir()):
-        source = store.add_source(workspace, path.name, storage_key=path.name)
+        source = store.add_source(workspace, path.name, storage_key=f"{workspace}/{path.name}")
         result = indexer.index(workspace, source)
         if result.status != "ready":
             raise RuntimeError(f"{path.name}: {result.error}")

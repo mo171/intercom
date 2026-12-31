@@ -32,6 +32,7 @@ from app.generation.prompts import (
     conversation_text,
     fenced,
     format_context,
+    get_prompt,
     questions_text,
     script,
 )
@@ -74,6 +75,11 @@ SENTENCE_END = re.compile(r"[.!?।…][\"'”’)*_]*(?:\s*\[[\d,\s]+\])*\s+|\n
 MARKERS = re.compile(r"\s*\[\d[\d,\s]*\](?:\s*\[\d[\d,\s]*\])*(?!\()")  # [1] or [1][2] or [1, 2]
 
 
+def real_breaks(text: str) -> str:
+    """Models sometimes escape twice, and a visitor would read a backslash and an n."""
+    return text.replace("\\r\\n", "\n").replace("\\n", "\n")
+
+
 class Writer:
     """Checks and releases the answer one sentence at a time.
 
@@ -89,13 +95,14 @@ class Writer:
 
     def feed(self, answer: str) -> None:
         """The answer so far: release every sentence that is finished."""
+        answer = real_breaks(answer)
         while end := SENTENCE_END.search(answer, self.read):
             self._release(answer[self.read:end.end()])
             self.read = end.end()
 
     def finish(self, answer: str) -> Written:
         self.feed(answer)
-        self._release(answer[self.read:].rstrip())
+        self._release(real_breaks(answer)[self.read:].rstrip())
         text = self.shown.strip()
         if not MARKERS.sub("", text).strip():
             raise CannotAnswer("the model wrote no answer")
@@ -126,20 +133,27 @@ class Writer:
 # ---------------------------------------------------------------
 # The decision, then the text
 # ---------------------------------------------------------------
+MAX_QUOTES = 4  # from one passage
+
+
 def decide(quotes: Sequence[Quote], missing: str, can_answer: bool,
            documents: Sequence[Document]) -> dict[int, str]:
-    """The evidence (passage → quote) if all of it can be answered. Raises CannotAnswer."""
+    """The evidence if all of it can be answered: passage → its quotes, one per line.
+    Raises CannotAnswer."""
     missing = " ".join(missing.split())[:200]
     if missing or not can_answer:
         raise CannotAnswer(f"not covered: {missing or 'part of the question'}")
-    evidence: dict[int, str] = {}
+    evidence: dict[int, list[str]] = {}
     for item in quotes:
         if 1 <= item.passage <= len(documents) and quote_in(
                 item.quote, documents[item.passage - 1].page_content):
-            evidence.setdefault(item.passage, item.quote.strip())
+            quote = " ".join(item.quote.split())
+            quotes = evidence.setdefault(item.passage, [])
+            if quote not in quotes and len(quotes) < MAX_QUOTES:
+                quotes.append(quote)
     if not evidence:
         raise CannotAnswer("no quote could be found in the passages")
-    return evidence
+    return {passage: "\n".join(quotes) for passage, quotes in evidence.items()}
 
 
 def partial(raw: str) -> dict:
@@ -202,3 +216,21 @@ async def write_answer(llm: BaseChatModel, persona: Persona, history: Sequence[T
         raise CannotAnswer(str(problem)) from None
     except BadReply as problem:
         raise CannotAnswer("the model's reply could not be read") from problem
+
+
+async def write_draft(llm: BaseChatModel, persona: Persona, history: Sequence[Turn],
+                      message: str, documents: Sequence[Document], *,
+                      say: Callable[[str], None]) -> str:
+    """A reply for a team member to edit. It may be partial, and says so: a person reads it
+    before anyone else does."""
+    stream = (get_prompt("draft") | llm).astream({
+        "business": people(persona)["business"], "conversation": conversation_text(history),
+        "passages": format_context(documents) or "(nothing about this was found)",
+        "message": fenced(message), "script": script(message)})
+    text = ""
+    async with aclosing(stream):
+        async for chunk in stream:
+            if chunk.text:
+                text += chunk.text
+                say(chunk.text)
+    return real_breaks(text).strip()

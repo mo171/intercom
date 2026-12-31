@@ -37,7 +37,8 @@ UNREADABLE = "This file couldn't be read. It may be damaged."
 UNSUPPORTED = "This file type isn't supported."
 OLD_FORMAT = "This is an old file format. Save it as {new} and upload it again."
 MISSING = "The file couldn't be found. Upload it again."
-BUSY = "We couldn't process this source right now. Try again in a minute."
+BUSY = "We couldn't process this source right now. Upload or save it again in a minute."
+RETRYING = "We couldn't process this source right now. We'll try again in a few minutes."
 BATCH = 20  # passages embedded at a time: what is done stays done if a later batch fails
 UNFINISHED = 8  # sources whose vectors are remembered for the next try
 
@@ -69,7 +70,7 @@ class Indexer:
         # starting over would use up the day's share.
         self.unfinished: dict[UUID, dict] = {}
 
-    def index(self, workspace_id: UUID, source_id: UUID) -> Indexed:
+    def index(self, workspace_id: UUID, source_id: UUID, will_retry: bool = False) -> Indexed:
         claim = self.store.claim(workspace_id, source_id)
         if claim is None:
             raise SourceNotFound(source_id)
@@ -80,7 +81,7 @@ class Indexer:
         except Exception as error:  # the provider, the bucket or the database: say so, and why
             log.exception("indexing source %s failed", source_id,
                           extra={"problem": provider_problem(error) or type(error).__name__})
-            return self._failed(claim, BUSY, retry=True)
+            return self._failed(claim, RETRYING if will_retry else BUSY, retry=True)
 
     def _failed(self, claim: Claim, reason: str, retry: bool = False) -> Indexed:
         saved = self.store.fail(claim, reason)
@@ -129,6 +130,9 @@ class Indexer:
                 raise Unusable(NO_TEXT)
             # The title is a heading, so "Opening hours" helps find "9 to 5, Monday to Friday"
             return self._read("text.md", f"# {title}\n\n{text}".encode(), note), None, None
+        if f"/{claim.workspace_id}/" not in f"/{claim.storage_key or ''}":
+            # The row is wrong, whoever wrote it: never read another workspace's file
+            raise Unusable(MISSING)
         suffix = Path(claim.storage_key or "").suffix.lower()
         if suffix in OLD_FORMATS:
             raise Unusable(OLD_FORMAT.format(new=OLD_FORMATS[suffix]))

@@ -86,6 +86,15 @@ WHERE id = %(source)s AND workspace_id = %(workspace)s AND revision = %(revision
 RETURNING id
 """
 
+# The first passage of every source, then the second of every source...
+SAMPLE = """
+SELECT c.id, c.source_id, s.name, c.content, c.section, c.page, c.content_type, c.flagged,
+  NULL::float AS similarity, 0::float AS score
+FROM chunks c JOIN sources s ON s.id = c.source_id
+WHERE c.workspace_id = %(workspace)s AND c.access_group = ANY(%(groups)s) AND c.flagged IS NULL
+ORDER BY c.position, s.created_at LIMIT %(count)s
+"""
+
 NAME_WORKSPACE = "SELECT set_config('app.workspace_id', %s, true)"  # true: this transaction
 
 VECTORS = """
@@ -147,6 +156,11 @@ class PostgresStore:
             "workspace": scope.workspace_id, "groups": list(scope.groups),
             "model": self.model, "vector": vector_text(vector), "question": question,
             "k": k, "rrf": RRF_K})
+        return [to_document(row) for row in rows]
+
+    def sample(self, scope: Scope, count: int) -> list[Document]:
+        rows = self._ask(scope.workspace_id, SAMPLE, {
+            "workspace": scope.workspace_id, "groups": list(scope.groups), "count": count})
         return [to_document(row) for row in rows]
 
     # ---- indexing ----

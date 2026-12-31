@@ -39,6 +39,5 @@ class ChatState(TypedDict, total=False):
     detail: str  # the same in words, for the team: never shown to the visitor
     text: str
     citations: list[dict]  # number (as shown in the text), passage, quote
-    model: str
     # A reducer: a node returns only its new lines, and LangGraph appends them.
     actions: Annotated[list[str], operator.add]  # what happened, step by step

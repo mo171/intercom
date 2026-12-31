@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     llm_model: str = "gemini-3.1-flash-lite"
     llm_timeout_seconds: float = 30.0  # one model call; then it counts as unavailable
+    # They answer visitors when LLM_MODEL is over its limit or down, in this order. Empty = none
+    backup_models: str = "gemini-3.5-flash-lite,gemini-3.8-flash"
+    first_model_timeout_seconds: float = 7.0  # then a backup model gets the call
     temperature: float = 0.0
     max_answer_tokens: int = 0  # the longest answer the model may write. 0 = no limit
     max_concurrency: int = 8  # model calls run at once by batches (ingestion)
@@ -85,8 +88,12 @@ class Settings(BaseSettings):
     min_relevance: float = 4.0  # 0 to 10: a passage scored lower doesn't help
     max_retries: int = 1  # nothing helps: search again with other words, this many times
     # A step that takes longer fails, and the website hands the visitor to a person.
-    step_timeout_seconds: float = 12.0  # understand, search, choose: each
-    answer_timeout_seconds: float = 30.0
+    step_timeout_seconds: float = 18.0  # understand, search, choose: each
+    answer_timeout_seconds: float = 40.0
+
+    # Two services run from this one image, so a heavy file can't slow a chat:
+    #   answer  /v1/answer and /v1/suggest     ingest  /v1/ingest and /v1/suggested-questions
+    serve: Literal["all", "answer", "ingest"] = "all"
 
     # ---- Who may call ----
     # The website's public keys, "<id>:<public>", separated by commas. Every request needs a

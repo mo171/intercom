@@ -38,6 +38,9 @@ class SourceStore(Protocol):
                k: int) -> list[Document]:
         """The k best passages of the scope, by meaning and by keywords, best first."""
 
+    def sample(self, scope: Scope, count: int) -> list[Document]:
+        """Passages from the start of every source, for the suggested questions."""
+
     def claim(self, workspace_id: UUID, source_id: UUID) -> Claim | None:
         """Start indexing a source. None: there is no such source in this workspace."""
 

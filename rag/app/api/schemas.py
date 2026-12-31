@@ -34,7 +34,7 @@ class AnswerRequest(BaseModel):
     # An unknown field is an error, not ignored: {"workspace_id": ...} chooses nothing here
     model_config = ConfigDict(extra="forbid")
 
-    message: str = Field(min_length=1, max_length=8_000)
+    message: str = Field(min_length=1, max_length=20_000)
     history: list[Message] = Field(default=[], max_length=50,
                                    description="Oldest first, without the message itself")
     agent_name: str = Field(min_length=1, max_length=120)
@@ -47,7 +47,8 @@ class AnswerRequest(BaseModel):
 class CitationOut(BaseModel):
     number: int = Field(description="The [1] in the text, when markers are on")
     passage: int = Field(description="Which of `passages` it comes from (their number)")
-    quote: str = Field(description="Copied from the passage, and checked")
+    quote: str = Field(description="Copied from the passage, and checked. Several from the same "
+                                   "passage are on separate lines")
 
 
 class PassageOut(BaseModel):
@@ -98,12 +99,43 @@ class AnswerDone(BaseModel):
 
 
 # ---------------------------------------------------------------
+# POST /v1/suggest
+# ---------------------------------------------------------------
+class SuggestRequest(BaseModel):
+    """A visitor's message that a team member is about to answer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    message: str = Field(min_length=1, max_length=8_000)
+    history: list[Message] = Field(default=[], max_length=50)
+    agent_name: str = Field(min_length=1, max_length=120)
+    business_name: str = Field(min_length=1, max_length=120)
+
+
+class SuggestDone(BaseModel):
+    text: str
+    passages: list[PassageOut] = []
+    model: str | None = None
+    usage: UsageOut
+    request_id: str
+
+
+# ---------------------------------------------------------------
+# POST /v1/suggested-questions
+# ---------------------------------------------------------------
+class QuestionsOut(BaseModel):
+    questions: list[str]
+
+
+# ---------------------------------------------------------------
 # POST /v1/ingest
 # ---------------------------------------------------------------
 class IngestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")  # {"workspace_id": ...} is an error, not ignored
 
     source_id: UUID
+    will_retry: bool = Field(False, description="The caller tries again after a passing failure, "
+                                               "so the owner is told to wait")
 
 
 class IngestResult(BaseModel):

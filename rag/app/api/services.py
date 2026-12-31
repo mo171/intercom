@@ -31,19 +31,22 @@ from app.api.schemas import (
     IngestResult,
     PassageOut,
     StepOut,
+    SuggestDone,
+    SuggestRequest,
     UsageOut,
 )
 from app.auth import Pass, PassReader
 from app.auth.passes import public_keys
 from app.config import Settings
+from app.generation.generator import suggest_questions
 from app.generation.prompts import Persona, Turn
-from app.graph.builder import build_graph
+from app.graph.builder import build_draft_graph, build_graph
 from app.guardrails.redaction import redact
 from app.ingestion.indexer import Indexer, SourceNotFound
 from app.ingestion.pipeline import index_version, model_version
 from app.observability import logs
 from app.providers.embeddings import get_embeddings
-from app.providers.llm import get_llm
+from app.providers.llm import get_chat_llm
 from app.retrieval.retriever import ScopedRetriever
 from app.store import Scope, SourceStore
 from app.store.files import BucketFiles, Files
@@ -61,9 +64,10 @@ log = logging.getLogger("movinmind.answers")
 class AnswerService:
     """Answer one message, piece by piece: (event name, data) pairs (routes/answer.py)."""
 
-    def __init__(self, graph, *, prices: dict[str, Price] | None = None,
+    def __init__(self, graph, draft_graph=None, *, prices: dict[str, Price] | None = None,
                  redact_kinds: Sequence[str] = (), log_content: bool = False):
-        self.graph = graph  # built once at startup, shared by every request
+        # built once at startup, shared by every request
+        self.graph, self.draft_graph = graph, draft_graph
         self.prices, self.redact_kinds = prices, redact_kinds
         self.log_content = log_content
         self.running: set[asyncio.Task] = set()
@@ -74,6 +78,35 @@ class AnswerService:
                 "history": [Turn(m.sender, m.text) for m in request.history[-HISTORY_LIMIT:]],
                 "persona": Persona(request.agent_name, request.business_name),
                 "can_answer": request.can_answer, "markers": request.citations}
+
+    async def draft(self, request: SuggestRequest,
+                    caller: Pass) -> AsyncIterator[tuple[str, dict]]:
+        """A reply for a team member to edit (routes/suggest.py)."""
+        logs.request_id.set(caller.request_id)
+        logs.workspace.set(str(caller.scope.workspace_id))
+        tracker, state, first_text, ended = UsageTracker(), {}, None, "stopped"
+        asked = AnswerRequest(**request.model_dump())
+        try:
+            async with aclosing(self._run(self.initial_state(asked, caller.scope), tracker,
+                                          self.draft_graph)) as run:
+                async for mode, data in run:
+                    if mode == "values":
+                        state = data
+                    elif data["event"] == "text":
+                        first_text = first_text or (time.perf_counter() - tracker.started) * 1000
+                        yield "text", {"text": data["text"]}
+            if not state.get("text"):
+                raise RuntimeError("the model wrote no draft")
+            ended = "draft"
+            yield "done", SuggestDone(
+                text=state["text"], model=model_used(tracker), request_id=caller.request_id,
+                passages=[passage_out(n, d) for n, d in enumerate(state["documents"], start=1)],
+                usage=usage_out(tracker.summary(self.prices), first_text)).model_dump()
+        except Exception:
+            ended = "failed"
+            raise
+        finally:
+            self.log(asked, ended, state, tracker, first_text)
 
     async def stream(self, request: AnswerRequest,
                      caller: Pass) -> AsyncIterator[tuple[str, dict]]:
@@ -100,7 +133,8 @@ class AnswerService:
         finally:  # also when the website hangs up: "stopped"
             self.log(request, ended, state, tracker, first_text)
 
-    async def _run(self, state: dict, tracker: UsageTracker) -> AsyncIterator[tuple[str, dict]]:
+    async def _run(self, state: dict, tracker: UsageTracker,
+                   graph=None) -> AsyncIterator[tuple[str, dict]]:
         """The graph's events. When whoever reads them leaves, the graph stops.
 
         The graph runs in a task of its own. A web server cancels a request again and again until
@@ -110,8 +144,8 @@ class AnswerService:
 
         async def work() -> None:
             try:
-                async for event in self.graph.astream(state, {"callbacks": [tracker]},
-                                                      stream_mode=["custom", "values"]):
+                async for event in (graph or self.graph).astream(
+                        state, {"callbacks": [tracker]}, stream_mode=["custom", "values"]):
                     events.put_nowait(event)
             finally:
                 events.put_nowait(None)
@@ -137,7 +171,7 @@ class AnswerService:
             passages=[passage_out(n, doc)
                       for n, doc in enumerate(state.get("documents") or [], start=1)],
             searches=state.get("searches") or [], actions=state.get("actions") or [],
-            model=state.get("model"),
+            model=model_used(tracker),
             usage=usage_out(tracker.summary(self.prices), first_text), request_id=request_id)
 
     def log(self, request: AnswerRequest, ended: str, state: dict, tracker: UsageTracker,
@@ -153,6 +187,11 @@ class AnswerService:
             "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
             "cost_usd": round(usage.cost_usd, 6),
             "question": logs.content(request.message, self.log_content)})
+
+
+def model_used(tracker: UsageTracker) -> str | None:
+    """The model of the last call: the backup, if it had to step in."""
+    return tracker.calls[-1].model if tracker.calls else None
 
 
 def passage_out(number: int, doc: Document) -> PassageOut:
@@ -180,13 +219,28 @@ class IngestService:
     def __init__(self, indexer: Indexer):
         self.indexer = indexer
 
-    def index(self, source_id: UUID, scope: Scope) -> IngestResult:
+    def index(self, source_id: UUID, scope: Scope, will_retry: bool = False) -> IngestResult:
         logs.workspace.set(str(scope.workspace_id))
         try:
-            result = self.indexer.index(scope.workspace_id, source_id)
+            result = self.indexer.index(scope.workspace_id, source_id, will_retry)
         except SourceNotFound:
             raise ApiError(404, "source_not_found", f"No source {source_id}.") from None
         return IngestResult(**asdict(result))
+
+
+SAMPLE = 40  # passages the suggested questions are written from
+
+
+class QuestionService:
+    """The questions a visitor can tap before typing."""
+
+    def __init__(self, store: SourceStore, llm: BaseChatModel):
+        self.store, self.llm = store, llm
+
+    async def suggest(self, scope: Scope) -> list[str]:
+        logs.workspace.set(str(scope.workspace_id))
+        passages = await asyncio.to_thread(self.store.sample, scope, SAMPLE)
+        return await suggest_questions(self.llm, passages) if passages else []
 
 
 # ---------------------------------------------------------------
@@ -197,6 +251,7 @@ class Services:
     settings: Settings
     answers: AnswerService
     ingest: IngestService
+    questions: QuestionService
     store: SourceStore
     passes: PassReader
 
@@ -218,7 +273,7 @@ def build_services(settings: Settings) -> Services:
     keys = public_keys(settings.rag_public_keys)
     pool = make_pool(settings.database_url.get_secret_value())
     store = PostgresStore(pool, model=model_version(settings), version=index_version(settings))
-    return assemble(settings, get_llm(settings), get_embeddings(settings), store,
+    return assemble(settings, get_chat_llm(settings), get_embeddings(settings), store,
                     BucketFiles.from_settings(settings), PassReader(keys))
 
 
@@ -229,9 +284,11 @@ def assemble(settings: Settings, llm: BaseChatModel, embeddings: Embeddings,
     return Services(
         settings=settings,
         answers=AnswerService(build_graph(retriever, llm, settings),
+                              build_draft_graph(retriever, llm, settings),
                               prices=price_table(settings.model_prices),
                               redact_kinds=settings.redact, log_content=settings.log_content),
         ingest=IngestService(Indexer(store, files, embeddings, settings, llm)),
+        questions=QuestionService(store, llm),
         store=store,
         passes=passes,
     )
