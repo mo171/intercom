@@ -222,7 +222,7 @@ One Neon Function, `jobs`, in `apps/functions`, declared in the root `neon.ts` (
 | Route                       | Called by                                          | Auth                                                                                                  |
 | --------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `/triggers/source-uploaded` | Storage trigger on `uploads`, prefix `workspaces/` | `X-Neon-Trigger-Invocation-Id` (Neon strips client-sent `X-Neon-*`), or the bearer secret for replays |
-| `/triggers/auto-close`      | Schedule trigger, `*/15 * * * *` UTC               | Same                                                                                                  |
+| `/triggers/auto-close`      | Schedule trigger, `41 * * * *` UTC                 | Same                                                                                                  |
 | `/triggers/reconcile-usage` | Schedule trigger, `41 * * * *` UTC (v2)            | Same                                                                                                  |
 | `/ingest/text`              | Web app, from `after()`                            | `Authorization: Bearer ${FUNCTIONS_SECRET}`, compared in constant time                                |
 | `/suggested-questions`      | Web app after a delete                             | Same                                                                                                  |
@@ -233,11 +233,11 @@ Routes answer `202` and work in `waitUntil`. Triggers are at-least-once, so inge
 | ------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | Ingest              | Object Storage file-created trigger (text sources are sent directly by the app) | Parse → chunk → embed → save chunks and vectors → update the source's status          |
 | Suggested questions | After any knowledge base change                                                 | Regenerate the workspace's four suggested questions                                   |
-| Auto-close          | Schedule trigger (for example every 15 minutes)                                 | Close open conversations with no messages for 24 hours, and publish the closed notice |
+| Auto-close          | Schedule trigger, hourly                                                        | Close open conversations with no messages for 24 hours, and publish the closed notice |
 
 - **PDF parsing:** `unpdf`. Markdown and TXT are read as-is.
 - **Chunking:** a small custom splitter (by headings, then paragraphs, then sentences; about 800 tokens, estimated as characters ÷ 3.5, with about 100 tokens of overlap; each chunk starts with its heading path). No LangChain.
-- **Failures** keep the previous version answering: a source that already has chunks stays `ready` with the readable reason in `error`; one without becomes `failed`. The 15-minute schedule also sweeps sources stuck in `uploaded` or `processing` for 15 minutes the same way, and an uploaded file whose source no longer exists is deleted.
+- **Failures** keep the previous version answering: a source that already has chunks stays `ready` with the readable reason in `error`; one without becomes `failed`. The hourly schedule also sweeps sources stuck in `uploaded` or `processing` for 15 minutes the same way, and an uploaded file whose source no longer exists is deleted.
 - **DOCX** is deferred (PRD K-7).
 
 ---

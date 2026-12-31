@@ -47,10 +47,12 @@ export default defineConfig({
       prefix: "workspaces/",
       functionPath: "/triggers/source-uploaded",
     },
+    // Both schedules share a minute, so the database wakes once an hour. Every
+    // wake-up keeps it running for five minutes of the plan's compute hours.
     "auto-close": {
       type: "schedule",
       function: "jobs",
-      cron: "*/15 * * * *",
+      cron: "41 * * * *",
       functionPath: "/triggers/auto-close",
     },
     // Hourly, not every 15 minutes: a cold instance fetches a new Kinde M2M
