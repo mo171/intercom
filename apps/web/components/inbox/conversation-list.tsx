@@ -9,8 +9,8 @@ import {
   XIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
 import { useWorkspaceRealtimeStatus } from "@/components/dashboard/dashboard-realtime";
 import { ConnectionNote } from "@/components/inbox/connection-note";
 import { useNow } from "@/components/inbox/inbox-clock";
@@ -50,9 +50,14 @@ import {
   stripMarkdown,
   visitorLabel,
 } from "@/lib/inbox/format";
+import { prefetchConversation } from "@/lib/inbox/cache";
+import { moveInInbox } from "@/lib/inbox/navigation";
 import { inboxRoute, routes } from "@/lib/routes";
 import { useArrivals } from "@/lib/use-arrivals";
 import { cn } from "@/lib/utils";
+
+/** The ones a member is most likely to open next. */
+const READY_COUNT = 4;
 
 function filterParam(filter: InboxFilter): string | undefined {
   return filter === "open" ? undefined : filter;
@@ -108,7 +113,6 @@ export function ConversationList({
   search: string;
   onSearchChange: (search: string) => void;
 }) {
-  const router = useRouter();
   const conversations = useConversations();
   const now = useNow();
   const realtimeStatus = useWorkspaceRealtimeStatus();
@@ -126,6 +130,20 @@ export function ConversationList({
         .sort(compareConversations),
     [conversations, filter, search],
   );
+  const queryClient = useQueryClient();
+  const readyIds = visible
+    .slice(0, READY_COUNT)
+    .map((conversation) => conversation.id)
+    .join(" ");
+  useEffect(() => {
+    // After the page has settled, so it never competes with what's on screen.
+    const timer = setTimeout(() => {
+      for (const id of readyIds.split(" ").filter(Boolean)) {
+        prefetchConversation(queryClient, id);
+      }
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [readyIds, queryClient]);
   const isNew = useArrivals(
     visible.map((conversation) => conversation.id),
     `${filter}:${search}`,
@@ -133,9 +151,9 @@ export function ConversationList({
 
   function selectFilter(value: unknown) {
     const next = parseFilter(typeof value === "string" ? value : null);
-    router.replace(
+    moveInInbox(
       inboxRoute({ conversationId: selectedId, state: filterParam(next) }),
-      { scroll: false },
+      "replace",
     );
   }
 
@@ -275,6 +293,8 @@ function ConversationRow({
   selected: boolean;
   now: number;
 }) {
+  const queryClient = useQueryClient();
+  const prepare = () => prefetchConversation(queryClient, conversation.id);
   const preview = conversation.preview
     ? stripMarkdown(conversation.preview)
     : null;
@@ -283,7 +303,13 @@ function ConversationRow({
   return (
     <Link
       href={href}
-      scroll={false}
+      prefetch={false}
+      onPointerEnter={prepare}
+      onFocus={prepare}
+      onNavigate={(event) => {
+        event.preventDefault();
+        if (!selected) moveInInbox(href);
+      }}
       aria-current={selected ? "page" : undefined}
       className={cn(
         "relative flex gap-3 px-4 py-3 text-left text-sm transition-colors duration-150 outline-none hover:bg-muted/50 focus-visible:bg-muted",

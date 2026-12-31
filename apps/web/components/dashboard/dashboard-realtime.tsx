@@ -9,7 +9,7 @@ import {
   workspaceEventSchema,
 } from "@movindesk/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useParams, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   createContext,
   type ReactNode,
@@ -24,6 +24,11 @@ import {
   receiveSummary,
 } from "@/lib/inbox/cache";
 import { visitorLabel } from "@/lib/inbox/format";
+import {
+  isInboxPath,
+  moveInInbox,
+  useOpenConversationId,
+} from "@/lib/inbox/navigation";
 import {
   knowledgeKey,
   receiveKnowledgeState,
@@ -79,8 +84,7 @@ function notificationBody(message: Message): string {
 export function DashboardRealtime({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const params = useParams<{ conversationId?: string }>();
-  const openId = params.conversationId;
+  const openId = useOpenConversationId();
   const current = useQuery(orpc.member.getCurrent.queryOptions()).data;
   // Only members who can read conversations get a workspace room and a badge.
   const readsConversations =
@@ -118,7 +122,11 @@ export function DashboardRealtime({ children }: { children: ReactNode }) {
       title: `New message from ${visitorLabel(summary.visitor)}`,
       body: notificationBody(message),
       tag: summary.id,
-      onClick: () => router.push(inboxRoute({ conversationId: summary.id })),
+      onClick: () => {
+        const href = inboxRoute({ conversationId: summary.id });
+        if (isInboxPath(window.location.pathname)) moveInInbox(href);
+        else router.push(href);
+      },
     });
   }
 

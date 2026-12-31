@@ -1,8 +1,11 @@
-import type {
-  Conversation,
-  ConversationDetail,
-  ConversationSummary,
-  Message,
+import {
+  type Conversation,
+  type ConversationDetail,
+  type ConversationSummary,
+  type MemberAction,
+  type Message,
+  type MessageMember,
+  nextState,
 } from "@movindesk/shared";
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { client, orpc } from "@/lib/orpc/client";
@@ -67,11 +70,60 @@ function laterCopy(current: Message, incoming: Message): Message {
   return incoming;
 }
 
-/** Like `mergeMessages`, but a message already cached takes the incoming copy. */
-function upsertMessages(
+const PENDING = "pending:";
+let pendingCount = 0;
+
+/** Saved message → the pending copy it replaced. */
+const shownAs = new Map<string, string>();
+
+/** A message's identity on screen, which stays the same when its saved copy arrives. */
+export function messageKey(id: string): string {
+  return shownAs.get(id) ?? id;
+}
+
+function savedCopyOf(pending: Message, saved: Message): boolean {
+  if (pending.author === "member" && saved.author === "member") {
+    return (
+      pending.member.id === saved.member.id &&
+      pending.body.trim() === saved.body.trim()
+    );
+  }
+  return (
+    pending.author === "system" &&
+    saved.author === "system" &&
+    pending.event.kind === saved.event.kind
+  );
+}
+
+/** Drops the pending copies of messages that have now arrived, from whichever way came first. */
+function settlePending(
   current: readonly Message[],
   incoming: readonly Message[],
+): readonly Message[] {
+  if (!current.some((message) => message.id.startsWith(PENDING))) {
+    return current;
+  }
+  const known = new Set(current.map((message) => message.id));
+  let left = current;
+  for (const saved of incoming) {
+    if (known.has(saved.id)) continue;
+    const pending = left.find(
+      (message) =>
+        message.id.startsWith(PENDING) && savedCopyOf(message, saved),
+    );
+    if (!pending) continue;
+    shownAs.set(saved.id, pending.id);
+    left = left.filter((message) => message !== pending);
+  }
+  return left;
+}
+
+/** Like `mergeMessages`, but a message already cached takes the incoming copy. */
+function upsertMessages(
+  cached: readonly Message[],
+  incoming: readonly Message[],
 ): Message[] {
+  const current = settlePending(cached, incoming);
   const copies = new Map(incoming.map((message) => [message.id, message]));
   const updated = current.map((message) => {
     const copy = copies.get(message.id);
@@ -92,6 +144,7 @@ function mergeDetail(
     // a refetch can carry them for a conversation whose `updatedAt` didn't change.
     agentSources: { ...current.agentSources, ...incoming.agentSources },
     agentTurns: { ...current.agentTurns, ...incoming.agentTurns },
+    agentCitations: { ...current.agentCitations, ...incoming.agentCitations },
   };
 }
 
@@ -207,6 +260,128 @@ export function appendMessage(
       };
     },
   );
+}
+
+/** What a member did, shown before the server has confirmed it. */
+export type PendingAction =
+  | { action: Exclude<MemberAction, "reply"> }
+  | { action: "reply"; body: string; member: MessageMember };
+
+/**
+ * Shows a member's action at once and returns how to undo it. The server still
+ * decides: its answer replaces all of this.
+ */
+export async function showPendingAction(
+  queryClient: QueryClient,
+  id: string,
+  pending: PendingAction,
+): Promise<() => void> {
+  // A response read before the action would put the old state back.
+  await Promise.all([
+    queryClient.cancelQueries({ queryKey: conversationKey(id) }),
+    queryClient.cancelQueries({ queryKey: conversationListKey() }),
+  ]);
+  const detail = queryClient.getQueryData(conversationKey(id));
+  const state = detail ? nextState(detail.state, pending.action) : null;
+  if (!detail || !state) return () => undefined;
+
+  const createdAt = laterIso(detail.lastMessageAt, new Date().toISOString());
+  const base = () => {
+    pendingCount += 1;
+    return { id: `${PENDING}${pendingCount}`, conversationId: id, createdAt };
+  };
+  const added: Message[] = [];
+  switch (pending.action) {
+    case "take_over":
+      added.push({
+        ...base(),
+        author: "system",
+        event: { kind: "taken_over" },
+      });
+      break;
+    case "hand_back":
+      added.push({
+        ...base(),
+        author: "system",
+        event: { kind: "handed_back" },
+      });
+      break;
+    case "close":
+      added.push({
+        ...base(),
+        author: "system",
+        event: { kind: "closed", by: "member" },
+      });
+      break;
+    case "reply":
+      if (detail.state !== state) {
+        added.push({
+          ...base(),
+          author: "system",
+          event: { kind: "taken_over" },
+        });
+      }
+      added.push({
+        ...base(),
+        author: "member",
+        body: pending.body,
+        member: pending.member,
+      });
+      break;
+    default: {
+      const unhandled: never = pending;
+      throw new Error(`Unhandled action: ${JSON.stringify(unhandled)}`);
+    }
+  }
+
+  const setState = (from: ConversationDetail["state"], to: typeof from) => {
+    queryClient.setQueryData(conversationKey(id), (current) =>
+      current?.state === from ? { ...current, state: to } : current,
+    );
+    queryClient.setQueryData(conversationListKey(), (list) =>
+      list
+        ? {
+            conversations: list.conversations.map((summary) =>
+              summary.id === id && summary.state === from
+                ? { ...summary, state: to }
+                : summary,
+            ),
+          }
+        : list,
+    );
+  };
+  queryClient.setQueryData(conversationKey(id), (current) =>
+    current
+      ? { ...current, messages: [...current.messages, ...added] }
+      : current,
+  );
+  setState(detail.state, state);
+
+  return () => {
+    const ids = new Set(added.map((message) => message.id));
+    queryClient.setQueryData(conversationKey(id), (current) =>
+      current
+        ? {
+            ...current,
+            messages: current.messages.filter(
+              (message) => !ids.has(message.id),
+            ),
+          }
+        : current,
+    );
+    setState(state, detail.state);
+  };
+}
+
+/** Fetches a conversation the member is about to open. */
+export function prefetchConversation(
+  queryClient: QueryClient,
+  id: string,
+): void {
+  void queryClient.prefetchQuery({
+    ...conversationOptions(queryClient, id),
+    staleTime: 30_000,
+  });
 }
 
 /** Applies a state change to the cached conversation and its list row. */

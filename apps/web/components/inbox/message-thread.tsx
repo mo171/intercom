@@ -16,7 +16,14 @@ import {
   FileTextIcon,
   UserRoundCheckIcon,
 } from "lucide-react";
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ChatMarkdown } from "@/components/chat/chat-markdown";
 import { CitationCard, groupBySource } from "@/components/chat/citation-card";
 import { Button } from "@/components/ui/button";
@@ -32,6 +39,8 @@ import { ChunkPreviewDialog } from "@/components/dashboard/chunk-preview-dialog"
 import { RelativeTime } from "@/components/inbox/relative-time";
 import { TypingDots } from "@/components/inbox/typing-dots";
 import { systemEventLabel, visitorLabel } from "@/lib/inbox/format";
+import { useFollowEnd } from "@/lib/chat/use-follow-end";
+import { messageKey } from "@/lib/inbox/cache";
 import { type AgentPartial, visiblePartial } from "@/lib/realtime/agent-stream";
 import { useArrivals } from "@/lib/use-arrivals";
 import { cn } from "@/lib/utils";
@@ -51,10 +60,9 @@ type ThreadItem =
     };
 
 const NO_CITATIONS: readonly MemberCitation[] = [];
+const NO_SOURCES: readonly ReplySource[] = [];
 
 const GROUP_GAP_MS = 5 * 60_000;
-/** How close to the end counts as reading the latest messages. */
-const STICK_TO_END_PX = 96;
 
 function groupMessages(messages: readonly Message[]): ThreadItem[] {
   const items: ThreadItem[] = [];
@@ -95,9 +103,7 @@ export function MessageThread({
   /** The agent reply streaming in, shown only while the agent has the conversation. */
   agentPartial?: AgentPartial | null;
 }) {
-  const endRef = useRef<HTMLDivElement>(null);
-  const stickToEnd = useRef(true);
-  const shown = useRef<{ id: string; lastMessageId: string | undefined }>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const partial = visiblePartial(
     agentPartial,
     conversation.state,
@@ -118,51 +124,30 @@ export function MessageThread({
     : conversation.messages;
   const items = groupMessages(messages);
   const isNew = useArrivals(
-    messages.map((message) => message.id),
+    messages.map((message) => messageKey(message.id)),
     conversation.id,
   );
   const lastMessage = messages.at(-1);
   const lastMessageId = lastMessage?.id;
-  const lastMessageLength =
-    lastMessage && "body" in lastMessage ? lastMessage.body.length : 0;
   const ownReplyLast = lastMessage?.author === "member";
 
+  const { toEnd } = useFollowEnd({
+    viewport: () =>
+      contentRef.current?.closest<HTMLElement>(
+        '[data-slot="scroll-area-viewport"]',
+      ) ?? null,
+    content: contentRef,
+    scope: conversation.id,
+  });
   useEffect(() => {
-    const viewport = endRef.current?.closest<HTMLElement>(
-      '[data-slot="scroll-area-viewport"]',
-    );
-    if (!viewport) return;
-    function onScroll() {
-      if (!viewport) return;
-      stickToEnd.current =
-        viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <
-        STICK_TO_END_PX;
-    }
-    viewport.addEventListener("scroll", onScroll, { passive: true });
-    return () => viewport.removeEventListener("scroll", onScroll);
-  }, []);
-
-  // Follows new messages only while the owner is reading the end, so
-  // scrolling back through the history isn't interrupted.
-  useEffect(() => {
-    const switched = shown.current?.id !== conversation.id;
-    const newOwnReply =
-      ownReplyLast && shown.current?.lastMessageId !== lastMessageId;
-    shown.current = { id: conversation.id, lastMessageId };
-    if (switched) stickToEnd.current = true;
-    if (switched || newOwnReply || stickToEnd.current) {
-      endRef.current?.scrollIntoView({ block: "end" });
-    }
-  }, [
-    conversation.id,
-    lastMessageId,
-    lastMessageLength,
-    ownReplyLast,
-    visitorTyping,
-  ]);
+    if (ownReplyLast) toEnd();
+  }, [ownReplyLast, lastMessageId, toEnd]);
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 lg:px-6">
+    <div
+      ref={contentRef}
+      className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 lg:px-6"
+    >
       <div
         role="log"
         aria-live="polite"
@@ -171,10 +156,14 @@ export function MessageThread({
       >
         {items.map((item) => (
           <Fragment
-            key={item.kind === "event" ? item.message.id : item.messages[0]?.id}
+            key={messageKey(
+              item.kind === "event"
+                ? item.message.id
+                : (item.messages[0]?.id ?? ""),
+            )}
           >
             {item.kind === "event" ? (
-              <div className={cn(isNew(item.message.id) && ENTER)}>
+              <div className={cn(isNew(messageKey(item.message.id)) && ENTER)}>
                 <EventItem message={item.message} />
               </div>
             ) : (
@@ -196,14 +185,13 @@ export function MessageThread({
           <VisitorTyping visitor={conversation.visitor} />
         ) : null}
       </div>
-      <div ref={endRef} />
     </div>
   );
 }
 
 function VisitorTyping({ visitor }: { visitor: Visitor }) {
   return (
-    <div className="flex items-end gap-3">
+    <div className={cn("flex items-end gap-3", ENTER)}>
       <VisitorAvatar visitorId={visitor.id} />
       <div className="rounded-xl rounded-tl-sm bg-muted px-3.5 py-2 text-muted-foreground">
         <TypingDots />
@@ -347,13 +335,13 @@ function MessageGroup({
         </p>
         {item.messages.map((message) => (
           <MessageBubble
-            key={message.id}
+            key={messageKey(message.id)}
             message={message}
             streaming={message.id === streamingId}
-            sources={agentSources?.[message.id] ?? []}
+            sources={agentSources?.[message.id] ?? NO_SOURCES}
             citations={agentCitations?.[message.id] ?? NO_CITATIONS}
             turn={agentTurns?.[message.id] ?? null}
-            entering={isNew(message.id)}
+            entering={isNew(messageKey(message.id))}
           />
         ))}
       </div>
@@ -452,7 +440,8 @@ function ReplySources({
   );
 }
 
-function MessageBubble({
+/** Memoized: a reply streams in many times a second, and the messages above it stay as they are. */
+const MessageBubble = memo(function MessageBubble({
   message,
   streaming,
   sources,
@@ -537,4 +526,4 @@ function MessageBubble({
       throw new Error(`Unhandled message: ${JSON.stringify(unhandled)}`);
     }
   }
-}
+});

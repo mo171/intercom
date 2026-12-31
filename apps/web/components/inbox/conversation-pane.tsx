@@ -16,7 +16,7 @@ import {
   UserRoundCheckIcon,
 } from "lucide-react";
 import Link from "next/link";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { Composer } from "@/components/inbox/composer";
 import { ConnectionNote } from "@/components/inbox/connection-note";
 import { useNow } from "@/components/inbox/inbox-clock";
@@ -50,6 +50,7 @@ import {
   visitorLabel,
   visitorLocalTime,
 } from "@/lib/inbox/format";
+import { moveInInbox } from "@/lib/inbox/navigation";
 
 type DetailsControl = {
   open: boolean;
@@ -61,14 +62,15 @@ function ToolbarButton({
   tooltip,
   icon,
   onClick,
-  disabled,
+  busy,
   variant = "outline",
 }: {
   label: string;
   tooltip: string;
   icon: ReactElement;
   onClick: () => void;
-  disabled: boolean;
+  /** An action is on its way: ignores clicks without greying out, since its result shows already. */
+  busy: boolean;
   variant?: "default" | "outline";
 }) {
   return (
@@ -78,8 +80,8 @@ function ToolbarButton({
           <Button
             variant={variant}
             size="sm"
-            onClick={onClick}
-            disabled={disabled}
+            onClick={busy ? undefined : onClick}
+            aria-disabled={busy}
           />
         }
       >
@@ -103,7 +105,7 @@ function Actions({ conversation }: { conversation: ConversationSummary }) {
           tooltip="Reply yourself. The agent stops replying in this conversation."
           icon={<UserRoundCheckIcon />}
           variant={state === "waiting" ? "default" : "outline"}
-          disabled={pending}
+          busy={pending}
           onClick={() => takeOver.mutate({ id })}
         />
       ) : null}
@@ -112,7 +114,7 @@ function Actions({ conversation }: { conversation: ConversationSummary }) {
           label="Hand to agent"
           tooltip="The agent answers the visitor's next message. It can see what you wrote."
           icon={<BotIcon />}
-          disabled={pending}
+          busy={pending}
           onClick={() => handBack.mutate({ id })}
         />
       ) : null}
@@ -121,7 +123,7 @@ function Actions({ conversation }: { conversation: ConversationSummary }) {
           label="Close"
           tooltip="End this conversation. A new message from the visitor starts a new one."
           icon={<CircleCheckIcon />}
-          disabled={pending}
+          busy={pending}
           onClick={() => close.mutate({ id })}
         />
       ) : null}
@@ -159,13 +161,30 @@ function DetailsToggle({ details }: { details: DetailsControl }) {
   );
 }
 
+function InboxLink({
+  href,
+  ...props
+}: ComponentProps<typeof Link> & { href: string }) {
+  return (
+    <Link
+      {...props}
+      href={href}
+      prefetch={false}
+      onNavigate={(event) => {
+        event.preventDefault();
+        moveInInbox(href);
+      }}
+    />
+  );
+}
+
 function BackButton({ href }: { href: string }) {
   return (
     <Button
       variant="ghost"
       size="icon-sm"
       nativeButton={false}
-      render={<Link href={href} scroll={false} />}
+      render={<InboxLink href={href} />}
       aria-label="Back to conversations"
     >
       <ArrowLeftIcon />
@@ -240,7 +259,7 @@ export function ConversationPane({
                   variant="outline"
                   size="sm"
                   nativeButton={false}
-                  render={<Link href={backHref} />}
+                  render={<InboxLink href={backHref} />}
                 >
                   Back to conversations
                 </Button>

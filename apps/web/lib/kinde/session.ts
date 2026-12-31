@@ -1,5 +1,6 @@
 import "server-only";
 import { getKindeServerSession } from "@kinde-oss/kinde-auth-nextjs/server";
+import { cache } from "react";
 
 /** The signed-in person, from the verified Kinde access and ID tokens. */
 export type KindeSession = {
@@ -16,8 +17,11 @@ export type KindeSession = {
   tokenIssuedAt: Date;
 };
 
-/** Reads the session from the request cookies. The SDK verifies both tokens' signatures and issuer. */
-export async function getKindeSession(): Promise<KindeSession | null> {
+/**
+ * Reads the session from the request cookies, once per page render. The SDK verifies
+ * both tokens' signatures and issuer.
+ */
+export const getKindeSession = cache(async (): Promise<KindeSession | null> => {
   const { getAccessToken, getIdToken, getUser } = getKindeServerSession();
   const [token, idToken, user] = await Promise.all([
     getAccessToken(),
@@ -42,4 +46,4 @@ export async function getKindeSession(): Promise<KindeSession | null> {
     permissions: token.permissions ?? [],
     tokenIssuedAt: new Date(token.iat * 1000),
   };
-}
+});

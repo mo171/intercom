@@ -20,6 +20,7 @@ import {
   conversationListOptions,
   conversationOptions,
   refreshConversation,
+  showPendingAction,
   writeConversation,
 } from "@/lib/inbox/cache";
 import { conflictMessage } from "@/lib/inbox/format";
@@ -81,7 +82,8 @@ function actionErrorHandler(
   id: string,
   failure: string,
 ) {
-  return (error: Error) => {
+  return (error: Error, _input: unknown, undo: (() => void) | undefined) => {
+    undo?.();
     if (error instanceof ConversationConflictError) {
       toast(conflictMessage(error.data.state));
       void refreshConversation(queryClient, id);
@@ -99,11 +101,19 @@ function actionErrorHandler(
 /** Member actions. The server decides the resulting state; the cache takes whatever it returns. */
 export function useConversationActions(id: string) {
   const queryClient = useQueryClient();
+  const { member } = useSuspenseQuery(
+    orpc.member.getCurrent.queryOptions(),
+  ).data;
+  // One after another, so two quick replies are saved in the order they were sent.
+  const scope = { id: `conversation:${id}` };
   const onSuccess = (detail: ConversationDetail) =>
     writeConversation(queryClient, detail);
 
   const reply = useMutation(
     orpc.inbox.reply.mutationOptions({
+      scope,
+      onMutate: ({ body }) =>
+        showPendingAction(queryClient, id, { action: "reply", body, member }),
       onSuccess,
       onError: actionErrorHandler(
         queryClient,
@@ -114,6 +124,9 @@ export function useConversationActions(id: string) {
   );
   const takeOver = useMutation(
     orpc.inbox.takeOver.mutationOptions({
+      scope,
+      onMutate: () =>
+        showPendingAction(queryClient, id, { action: "take_over" }),
       onSuccess,
       onError: actionErrorHandler(
         queryClient,
@@ -124,6 +137,9 @@ export function useConversationActions(id: string) {
   );
   const handBack = useMutation(
     orpc.inbox.handBack.mutationOptions({
+      scope,
+      onMutate: () =>
+        showPendingAction(queryClient, id, { action: "hand_back" }),
       onSuccess,
       onError: actionErrorHandler(
         queryClient,
@@ -134,6 +150,8 @@ export function useConversationActions(id: string) {
   );
   const close = useMutation(
     orpc.inbox.close.mutationOptions({
+      scope,
+      onMutate: () => showPendingAction(queryClient, id, { action: "close" }),
       onSuccess,
       onError: actionErrorHandler(
         queryClient,

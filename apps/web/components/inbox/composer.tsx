@@ -99,7 +99,7 @@ export function Composer({
   const closed = nextState(conversation.state, "reply") === null;
   const suggesting = suggestion.status.kind === "streaming";
   const hasDraft = draft.trim().length > 0;
-  const canSend = !closed && !reply.isPending && !suggesting && hasDraft;
+  const canSend = !closed && !suggesting && hasDraft;
   const problem =
     suggestion.status.kind === "problem" ? suggestion.status.problem : null;
 
@@ -107,17 +107,11 @@ export function Composer({
     if (!canSend) return;
     onTyping?.(false);
     const body = draft;
-    // The draft stays editable while sending; keep whatever was typed since.
+    // The reply shows at once. If it fails, it comes back unless another one was started.
+    setDraft("");
     reply.mutate(
       { id: conversation.id, body },
-      {
-        onSuccess: () =>
-          setDraft((current) =>
-            current.startsWith(body)
-              ? current.slice(body.length).trimStart()
-              : current,
-          ),
-      },
+      { onError: () => setDraft((current) => current || body) },
     );
   }
 

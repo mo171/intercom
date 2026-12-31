@@ -5,13 +5,9 @@ import type {
   ConversationSummary,
 } from "@movindesk/shared";
 import { InfoIcon, PanelRightCloseIcon } from "lucide-react";
-import { useParams, useSearchParams } from "next/navigation";
-import { type ReactNode, useState } from "react";
-import {
-  type Layout,
-  type LayoutChangedMeta,
-  usePanelRef,
-} from "react-resizable-panels";
+import { useSearchParams } from "next/navigation";
+import { type ReactNode, useEffect, useState } from "react";
+import { usePanelRef } from "react-resizable-panels";
 import { ConversationDetails } from "@/components/inbox/conversation-details";
 import { IconButton } from "@/components/dashboard/icon-button";
 import { ConversationList } from "@/components/inbox/conversation-list";
@@ -44,24 +40,31 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { useNarrowerThan } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
-import { INBOX_LAYOUT_COOKIE } from "@/lib/inbox/layout-cookie";
+import {
+  formatInboxPanes,
+  INBOX_LAYOUT_COOKIE,
+  type InboxPanes,
+} from "@/lib/inbox/layout-cookie";
 import { visitorLabel } from "@/lib/inbox/format";
+import { useOpenConversationId } from "@/lib/inbox/navigation";
 import { inboxRoute } from "@/lib/routes";
 
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
 
-function saveLayout(layout: Layout, meta: LayoutChangedMeta) {
-  // A phone mounts the desktop panes for one render before the mobile view
-  // takes over. That squeezed layout mustn't reach the cookie desktop reads.
+/** Only for widths a member chose: a small window squeezes the panes for a while. */
+function savePanes() {
   if (window.innerWidth < THREE_PANES_PX) return;
-  const value = encodeURIComponent(
-    JSON.stringify(meta.requestedLayout ?? layout),
-  );
+  const list = document.getElementById("list")?.offsetWidth;
+  const details = document.getElementById("details")?.offsetWidth;
+  if (!list || details === undefined) return;
+  const value = formatInboxPanes({ list, details });
   document.cookie = `${INBOX_LAYOUT_COOKIE}=${value}; path=/; max-age=${ONE_YEAR_SECONDS}; samesite=lax`;
 }
 
 /** The sidebar, three panes at their smallest, and the gaps between them. */
-const THREE_PANES_PX = 1024;
+const THREE_PANES_PX = 1280;
+/** Below this, only the list or the conversation fits. */
+const TWO_PANES_PX = 1024;
 
 type OpenConversation = {
   requestedId: string | undefined;
@@ -76,14 +79,14 @@ type OpenConversation = {
 
 export function Inbox({
   initialNow,
-  defaultLayout,
+  panes,
 }: {
   initialNow: number;
-  defaultLayout: Layout | undefined;
+  panes: InboxPanes;
 }) {
   return (
     <InboxClockProvider initialNow={initialNow}>
-      <InboxPanes defaultLayout={defaultLayout} />
+      <InboxPanesView panes={panes} />
       <Toaster position="top-center" />
     </InboxClockProvider>
   );
@@ -107,14 +110,21 @@ function useOpenConversation(
   };
 }
 
-function InboxPanes({ defaultLayout }: { defaultLayout: Layout | undefined }) {
-  const params = useParams<{ conversationId?: string }>();
+function InboxPanesView({ panes }: { panes: InboxPanes }) {
   const searchParams = useSearchParams();
-  const selectedId = params.conversationId;
+  const selectedId = useOpenConversationId();
   const filterValue = searchParams.get("state");
   const open = useOpenConversation(selectedId);
   const [search, setSearch] = useState("");
-  const onePane = useNarrowerThan(THREE_PANES_PX);
+  const onePane = useNarrowerThan(TWO_PANES_PX);
+
+  // The address changes without the server, so the title has to follow here.
+  const title = open.conversation
+    ? `${visitorLabel(open.conversation.visitor)} · Inbox · MovinDesk`
+    : "Inbox · MovinDesk";
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
 
   const list = (
     <ConversationList
@@ -136,23 +146,29 @@ function InboxPanes({ defaultLayout }: { defaultLayout: Layout | undefined }) {
     );
   }
 
-  return <DesktopPanes defaultLayout={defaultLayout} list={list} open={open} />;
+  return <DesktopPanes panes={panes} list={list} open={open} />;
 }
 
 function DesktopPanes({
-  defaultLayout,
+  panes,
   list,
   open,
 }: {
-  defaultLayout: Layout | undefined;
+  panes: InboxPanes;
   list: ReactNode;
   open: OpenConversation;
 }) {
   const { conversation } = open;
   const detailsRef = usePanelRef();
-  const [detailsOpen, setDetailsOpen] = useState(defaultLayout?.details !== 0);
+  const detailsInSheet = useNarrowerThan(THREE_PANES_PX);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(panes.details !== 0);
 
   function toggleDetails() {
+    if (detailsInSheet) {
+      setSheetOpen(true);
+      return;
+    }
     const panel = detailsRef.current;
     if (!panel) return;
     if (panel.isCollapsed()) {
@@ -160,21 +176,30 @@ function DesktopPanes({
     } else {
       panel.collapse();
     }
+    requestAnimationFrame(savePanes);
   }
 
   return (
-    <div className="h-full p-3">
+    // Narrow screens get one pane as soon as the browser takes over; until then nothing.
+    <div className="h-full p-3 max-lg:hidden">
       <ResizablePanelGroup
         id="inbox"
         orientation="horizontal"
-        defaultLayout={defaultLayout}
-        onLayoutChanged={saveLayout}
+        onLayoutChanged={(_layout, meta) => {
+          if (meta.isUserInteraction) savePanes();
+        }}
       >
-        <ResizablePanel id="list" defaultSize="30" minSize="280px" maxSize="45">
+        <ResizablePanel
+          id="list"
+          defaultSize={panes.list}
+          minSize="260px"
+          maxSize="420px"
+          groupResizeBehavior="preserve-pixel-size"
+        >
           <PaneCard>{list}</PaneCard>
         </ResizablePanel>
         <PaneHandle />
-        <ResizablePanel id="conversation" defaultSize="46" minSize="360px">
+        <ResizablePanel id="conversation" minSize="360px">
           <PaneCard>
             <ConversationPane
               conversation={conversation}
@@ -183,66 +208,87 @@ function DesktopPanes({
               failed={open.failed}
               onRetry={open.retry}
               requestedId={open.requestedId}
-              details={{ open: detailsOpen, toggle: toggleDetails }}
+              details={{
+                open: detailsInSheet ? sheetOpen : detailsOpen,
+                toggle: toggleDetails,
+              }}
             />
           </PaneCard>
         </ResizablePanel>
-        <PaneHandle />
-        <ResizablePanel
-          id="details"
-          panelRef={detailsRef}
-          defaultSize="24"
-          minSize="240px"
-          maxSize="36"
-          collapsible
-          collapsedSize={0}
-          onResize={(size) => setDetailsOpen(size.asPercentage > 0)}
-        >
-          <PaneCard className={cn(!detailsOpen && "ring-0")}>
-            <div className="flex h-full min-h-0 flex-col">
-              <div className="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4">
-                <h2 className="text-sm font-semibold tracking-[-0.01em]">
-                  Details
-                </h2>
-                <IconButton
-                  label="Hide details"
-                  side="bottom"
-                  className="ml-auto"
-                  onClick={() => detailsRef.current?.collapse()}
-                >
-                  <PanelRightCloseIcon />
-                </IconButton>
-              </div>
-              {conversation ? (
-                <ScrollArea className="min-h-0 flex-1">
-                  <ConversationDetails conversation={conversation} />
-                </ScrollArea>
-              ) : (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyMedia variant="icon">
-                      <InfoIcon />
-                    </EmptyMedia>
-                    <EmptyTitle>No details yet</EmptyTitle>
-                    <EmptyDescription>
-                      Open a conversation to see where the visitor is and what
-                      they&apos;re looking at.
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </div>
-          </PaneCard>
-        </ResizablePanel>
+        {detailsInSheet ? null : (
+          <>
+            <PaneHandle className="max-xl:hidden" />
+            <ResizablePanel
+              id="details"
+              className="max-xl:hidden"
+              panelRef={detailsRef}
+              defaultSize={panes.details}
+              minSize="240px"
+              maxSize="380px"
+              groupResizeBehavior="preserve-pixel-size"
+              collapsible
+              collapsedSize={0}
+              onResize={(size) => setDetailsOpen(size.asPercentage > 0)}
+            >
+              <PaneCard className={cn(!detailsOpen && "ring-0")}>
+                <div className="flex h-full min-h-0 flex-col">
+                  <div className="flex h-14 shrink-0 items-center gap-2 border-b pr-2 pl-4">
+                    <h2 className="text-sm font-semibold tracking-[-0.01em]">
+                      Details
+                    </h2>
+                    <IconButton
+                      label="Hide details"
+                      side="bottom"
+                      className="ml-auto"
+                      onClick={toggleDetails}
+                    >
+                      <PanelRightCloseIcon />
+                    </IconButton>
+                  </div>
+                  {conversation ? (
+                    <ScrollArea className="min-h-0 flex-1">
+                      <ConversationDetails conversation={conversation} />
+                    </ScrollArea>
+                  ) : (
+                    <Empty>
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <InfoIcon />
+                        </EmptyMedia>
+                        <EmptyTitle>No details yet</EmptyTitle>
+                        <EmptyDescription>
+                          Open a conversation to see where the visitor is and
+                          what they&apos;re looking at.
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  )}
+                </div>
+              </PaneCard>
+            </ResizablePanel>
+          </>
+        )}
       </ResizablePanelGroup>
+      {detailsInSheet ? (
+        <DetailsSheet
+          open={sheetOpen}
+          onOpenChange={setSheetOpen}
+          conversation={conversation}
+        />
+      ) : null}
     </div>
   );
 }
 
 /** The gap between cards is the drag target; the grip only shows on hover. */
-function PaneHandle() {
+function PaneHandle({ className }: { className?: string }) {
   return (
-    <ResizableHandle className="w-3 bg-transparent after:inset-y-[40%] after:w-1 after:rounded-full after:transition-colors hover:after:bg-foreground/20 focus-visible:ring-0 focus-visible:after:bg-brand/60" />
+    <ResizableHandle
+      className={cn(
+        "w-3 bg-transparent after:inset-y-[40%] after:w-1 after:rounded-full after:transition-colors hover:after:bg-foreground/20 focus-visible:ring-0 focus-visible:after:bg-brand/60",
+        className,
+      )}
+    />
   );
 }
 
@@ -262,6 +308,37 @@ function PaneCard({
     >
       {children}
     </div>
+  );
+}
+
+/** The details where there's no room for a third pane. */
+function DetailsSheet({
+  open,
+  onOpenChange,
+  conversation,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  conversation: ConversationSummary | null;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent side="right" className="w-full gap-0 sm:max-w-sm">
+        <SheetHeader className="border-b">
+          <SheetTitle>Details</SheetTitle>
+          <SheetDescription>
+            {conversation
+              ? visitorLabel(conversation.visitor)
+              : "No conversation"}
+          </SheetDescription>
+        </SheetHeader>
+        {conversation ? (
+          <ScrollArea className="min-h-0 flex-1">
+            <ConversationDetails conversation={conversation} />
+          </ScrollArea>
+        ) : null}
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -290,23 +367,11 @@ function MobileConversation({
           toggle: () => setDetailsOpen((open) => !open),
         }}
       />
-      <Sheet open={detailsOpen} onOpenChange={setDetailsOpen}>
-        <SheetContent side="right" className="w-full gap-0 sm:max-w-sm">
-          <SheetHeader className="border-b">
-            <SheetTitle>Details</SheetTitle>
-            <SheetDescription>
-              {conversation
-                ? visitorLabel(conversation.visitor)
-                : "No conversation"}
-            </SheetDescription>
-          </SheetHeader>
-          {conversation ? (
-            <ScrollArea className="min-h-0 flex-1">
-              <ConversationDetails conversation={conversation} />
-            </ScrollArea>
-          ) : null}
-        </SheetContent>
-      </Sheet>
+      <DetailsSheet
+        open={detailsOpen}
+        onOpenChange={setDetailsOpen}
+        conversation={conversation}
+      />
     </>
   );
 }

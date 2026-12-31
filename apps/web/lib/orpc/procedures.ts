@@ -11,6 +11,7 @@ import {
   WorkspaceRequiredError,
 } from "@movindesk/shared";
 import { implement } from "@orpc/server";
+import { cache } from "react";
 import {
   checkEntitlement,
   type EntitledFeature,
@@ -26,6 +27,9 @@ import {
 export type BaseContext = { headers: Headers };
 
 export const base = implement(contract).$context<BaseContext>();
+
+/** A page and the procedures it calls check the same person: one lookup per request. */
+const membershipOf = cache(findMembership);
 
 /** 1. Authentication: a verified Kinde session. The person may not have a workspace yet. */
 export const authenticatedProcedure = base.use(async ({ next }) => {
@@ -45,7 +49,7 @@ export const memberProcedure = authenticatedProcedure.use(
   async ({ context, next }) => {
     const { orgCode, kindeUserId } = context.session;
     const membership = orgCode
-      ? await findMembership(orgCode, kindeUserId)
+      ? await membershipOf(orgCode, kindeUserId)
       : null;
     if (!orgCode || !membership) {
       throw new WorkspaceRequiredError();

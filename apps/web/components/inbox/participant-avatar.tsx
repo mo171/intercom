@@ -3,7 +3,8 @@
 import type { MessageMember } from "@movindesk/shared";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { widgetAccent } from "@/components/widget/widget-theme";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AvatarPicture } from "@/components/avatar-picture";
+import { Avatar } from "@/components/ui/avatar";
 import { visitorAvatarUrl } from "@/lib/inbox/visitor-avatar";
 import { orpc } from "@/lib/orpc/client";
 import { generatedAgentAvatarUrl } from "@/lib/widget/agent-avatar";
@@ -51,8 +52,7 @@ export function VisitorAvatar({
 }) {
   return (
     <Avatar size={size} className={className}>
-      <AvatarImage src={visitorAvatarUrl(visitorId)} alt="" />
-      <AvatarFallback>V</AvatarFallback>
+      <AvatarPicture src={visitorAvatarUrl(visitorId)} initials="V" />
     </Avatar>
   );
 }
@@ -61,8 +61,11 @@ export function AgentAvatar({ size = "default" }: { size?: Size }) {
   const agent = useAgent();
   return (
     <Avatar size={size}>
-      <AvatarImage src={agent.avatarUrl} alt={agent.name} />
-      <AvatarFallback>{initialsOf(agent.name)}</AvatarFallback>
+      <AvatarPicture
+        src={agent.avatarUrl}
+        alt={agent.name}
+        initials={initialsOf(agent.name)}
+      />
     </Avatar>
   );
 }
@@ -76,8 +79,11 @@ export function MemberAvatar({
 }) {
   return (
     <Avatar size={size}>
-      <AvatarImage src={member.avatarUrl} alt={member.name} />
-      <AvatarFallback>{initialsOf(member.name)}</AvatarFallback>
+      <AvatarPicture
+        src={member.avatarUrl}
+        alt={member.name}
+        initials={initialsOf(member.name)}
+      />
     </Avatar>
   );
 }

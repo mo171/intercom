@@ -1,24 +1,30 @@
 import * as z from "zod";
 
-export const INBOX_LAYOUT_COOKIE = "inbox_layout";
+export const INBOX_LAYOUT_COOKIE = "inbox_pane_widths";
 
-const PANEL_IDS = ["list", "conversation", "details"] as const;
+const width = z.number().int().min(0).max(1000);
 
-const layoutSchema = z.record(z.enum(PANEL_IDS), z.number().min(0).max(100));
+/** The side panes' widths in pixels. The conversation takes whatever is left. */
+const panesSchema = z.object({
+  list: width,
+  /** 0 while hidden. */
+  details: width,
+});
+export type InboxPanes = z.infer<typeof panesSchema>;
 
-/** The saved pane sizes, or `undefined` when the cookie is missing or doesn't fit the current panes. */
-export function parseInboxLayout(
-  value: string | undefined,
-): Record<string, number> | undefined {
-  if (!value) return undefined;
+const DEFAULT_PANES: InboxPanes = { list: 300, details: 264 };
+
+export function formatInboxPanes(panes: InboxPanes): string {
+  return encodeURIComponent(JSON.stringify(panes));
+}
+
+/** The saved widths, or the defaults when the cookie is missing or unreadable. */
+export function parseInboxPanes(value: string | undefined): InboxPanes {
+  if (!value) return DEFAULT_PANES;
   try {
-    const parsed = layoutSchema.safeParse(
-      JSON.parse(decodeURIComponent(value)),
-    );
-    if (!parsed.success) return undefined;
-    const total = PANEL_IDS.reduce((sum, id) => sum + parsed.data[id], 0);
-    return Math.abs(total - 100) < 1 ? parsed.data : undefined;
+    const parsed = panesSchema.safeParse(JSON.parse(decodeURIComponent(value)));
+    return parsed.success ? parsed.data : DEFAULT_PANES;
   } catch {
-    return undefined;
+    return DEFAULT_PANES;
   }
 }

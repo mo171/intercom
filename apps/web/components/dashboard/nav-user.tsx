@@ -2,7 +2,8 @@
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { EllipsisVerticalIcon, LogOutIcon } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AvatarPicture } from "@/components/avatar-picture";
+import { Avatar } from "@/components/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -52,8 +53,11 @@ export function NavUser() {
             }
           >
             <Avatar className="size-9 rounded-lg group-data-[collapsible=icon]:size-10">
-              <AvatarImage src={member.avatarUrl} alt={member.name} />
-              <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+              <AvatarPicture
+                src={member.avatarUrl}
+                alt={member.name}
+                initials={initials}
+              />
             </Avatar>
             <div className="grid flex-1 text-left text-sm leading-tight">
               <span className="truncate font-medium">{member.name}</span>
@@ -73,10 +77,11 @@ export function NavUser() {
               <DropdownMenuLabel className="p-0 font-normal text-foreground">
                 <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
                   <Avatar className="size-8">
-                    <AvatarImage src={member.avatarUrl} alt={member.name} />
-                    <AvatarFallback className="rounded-lg">
-                      {initials}
-                    </AvatarFallback>
+                    <AvatarPicture
+                      src={member.avatarUrl}
+                      alt={member.name}
+                      initials={initials}
+                    />
                   </Avatar>
                   <div className="grid flex-1 text-left text-sm leading-tight">
                     <span className="truncate font-medium">{member.name}</span>

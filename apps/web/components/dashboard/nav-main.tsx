@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { type ComponentProps, useState } from "react";
 import {
   SidebarGroup,
   SidebarGroupContent,
@@ -22,7 +23,9 @@ import {
   allowedSections,
   type DashboardSectionKey,
 } from "@/lib/dashboard-sections";
+import { isInboxPath, moveInInbox } from "@/lib/inbox/navigation";
 import { orpc } from "@/lib/orpc/client";
+import { routes } from "@/lib/routes";
 
 const icons: Record<DashboardSectionKey, LucideIcon> = {
   home: HouseIcon,
@@ -31,6 +34,37 @@ const icons: Record<DashboardSectionKey, LucideIcon> = {
   billing: CreditCardIcon,
   team: UsersIcon,
 };
+
+/** Loads the whole section while the pointer is on its way to the click. */
+function SectionLink({
+  href,
+  ...props
+}: ComponentProps<typeof Link> & { href: string }) {
+  const [wanted, setWanted] = useState(false);
+  return (
+    <Link
+      {...props}
+      href={href}
+      prefetch={wanted ? true : null}
+      onPointerEnter={(event) => {
+        props.onPointerEnter?.(event);
+        setWanted(true);
+      }}
+      onFocus={(event) => {
+        props.onFocus?.(event);
+        setWanted(true);
+      }}
+      onNavigate={(event) => {
+        // The inbox is already on screen: this only closes the conversation.
+        if (href !== routes.inbox || !isInboxPath(window.location.pathname)) {
+          return;
+        }
+        event.preventDefault();
+        moveInInbox(href);
+      }}
+    />
+  );
+}
 
 /** Only the sections the member's permissions open (PRD T-5). */
 export function NavMain() {
@@ -54,7 +88,7 @@ export function NavMain() {
                   isActive={active}
                   className="h-10 gap-3 px-3 text-sm group-data-[collapsible=icon]:size-11! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:gap-0 group-data-[collapsible=icon]:px-0! data-active:bg-brand/10 [&_svg]:size-5 data-active:[&_svg]:text-brand group-data-[collapsible=icon]:[&>span:last-child]:sr-only"
                   render={
-                    <Link
+                    <SectionLink
                       href={item.href}
                       aria-current={active ? "page" : undefined}
                     />
