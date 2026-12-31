@@ -18,7 +18,7 @@ Two modes, because a gate you can't afford to run won't be run:
          runs on every pull request, even from a fork with no secrets.
   full   ingests data/sample like the app does (embeddings, image descriptions), builds
          the graph from .env, asks every question, and judges the answers. About 5 LLM
-         calls per question: a few cents with gpt-4o-mini.
+         calls per question: free on Gemini's free tier, within its daily limit.
 """
 
 import argparse
@@ -276,9 +276,9 @@ def main(argv: list[str] | None = None) -> int:
     overrides = parse_overrides(args.set)
     settings = Settings(**overrides) if overrides else get_settings()
     mode = "free" if args.free else "full"
-    key = settings.openai_api_key
+    key = settings.gemini_api_key
     if mode == "full" and (key is None or not key.get_secret_value().strip()):
-        print("The full evaluation needs OPENAI_API_KEY in .env (it asks the LLM).\n"
+        print("The full evaluation needs GEMINI_API_KEY in .env (it asks the LLM).\n"
               "Free alternative: uv run python -m evals.run --free")
         return 2
 

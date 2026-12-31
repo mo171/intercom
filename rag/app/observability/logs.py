@@ -101,7 +101,7 @@ def setup_logging(settings) -> None:
     root.handlers[:] = [handler]
     root.setLevel(settings.log_level.upper())
     # one line per HTTP call (httpx2, primp: the web search's clients, Section 9)
-    for noisy in ("httpx", "httpx2", "httpcore", "openai", "urllib3", "primp"):
+    for noisy in ("httpx", "httpx2", "httpcore", "google_genai", "urllib3", "primp"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     # uvicorn's own access log repeats our request line, without the ids: off
     logging.getLogger("uvicorn.access").handlers[:] = []

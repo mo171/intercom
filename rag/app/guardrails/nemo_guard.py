@@ -63,7 +63,7 @@ def load_config(config_dir: Path = CONFIG_DIR, model: str | None = None,
     for m in config.models:
         if m.type == "main":
             params = dict(m.parameters or {})
-            if api_key and not os.environ.get("OPENAI_API_KEY"):
+            if api_key and not os.environ.get("GOOGLE_API_KEY"):
                 params["api_key"] = api_key  # the key may live only in .env
             m = m.model_copy(update={"model": model or m.model, "parameters": params})
         models.append(m)
@@ -89,7 +89,7 @@ class NemoRails:
     def from_settings(cls, settings) -> "NemoRails":
         from nemoguardrails import Guardrails
 
-        key = settings.openai_api_key.get_secret_value() if settings.openai_api_key else None
+        key = settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else None
         return cls(Guardrails(load_config(model=settings.llm_model, api_key=key)))
 
     @classmethod

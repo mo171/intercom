@@ -185,7 +185,7 @@ def compare_routing(store, examples, settings: Settings, judge: bool) -> None:
         print(f"\n── {name}")
         config = settings.model_copy(update=update)
         rows = run(graph_for(store, config), examples, config, judge_llm)
-        # The same price family: "gpt-4o-2024-08-06" is gpt-4o, "gpt-4o-mini-…" is not
+        # The same price family: a versioned name counts as its model
         strong = sum(1 for r in rows if r.get("model")
                      and price_of(r["model"]) == price_of(settings.strong_model))
         results[name] = totals(rows) | {"strong_answers": strong, "rows": rows}
@@ -245,7 +245,7 @@ def ingest_batching(path: str, settings: Settings) -> None:
         share = usage.cached_tokens / usage.input_tokens if usage.input_tokens else 0
         print(f"  MAX_CONCURRENCY={concurrency:<2} {chunks} chunks · {seconds:5.1f} s · "
               f"{usage.calls} calls · {usage.input_tokens:,} input tokens "
-              f"({share:.0%} from OpenAI's prompt cache) · ${usage.cost_usd:.4f}")
+              f"({share:.0%} from the provider's prompt cache) · ${usage.cost_usd:.4f}")
 
 
 def settings_shown(settings: Settings) -> dict:
@@ -270,8 +270,8 @@ def main(argv: list[str] | None = None) -> int:
     overrides = parse_overrides(args.set)
     settings = Settings(**overrides) if overrides else get_settings()
     settings = settings.model_copy(update={"auth": "off", "cache": "off"})
-    if settings.openai_api_key is None:
-        print("evals.perf measures the real pipeline: it needs OPENAI_API_KEY.")
+    if settings.gemini_api_key is None:
+        print("evals.perf measures the real pipeline: it needs GEMINI_API_KEY.")
         return 2
     if args.ingest:
         ingest_batching(args.ingest, settings)

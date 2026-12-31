@@ -1,6 +1,6 @@
-"""Section 13: the REAL pipeline, real OpenAI models, real answers. Run with:
+"""Section 13: the REAL pipeline, real Gemini models, real answers. Run with:
 
-    uv run pytest --live tests/live          (about 50 small model calls: a few cents)
+    uv run pytest --live tests/live          (about 50 small model calls, free tier)
 
 The answers differ from run to run, so nothing here compares strings. Each test checks
 properties every good answer has (tests/checks.py), over several runs:
@@ -32,10 +32,10 @@ RUNS, NEED = 3, 2  # each question 3 times; 2 good answers pass (k-of-n)
 
 
 @pytest.fixture(scope="module")
-def live_settings(openai_key) -> Settings:
+def live_settings(gemini_key) -> Settings:
     # Only the key comes from your environment; everything else is fixed, so the result
     # doesn't depend on what your .env happens to say today.
-    return Settings(_env_file=None, openai_api_key=openai_key, web_search="off",
+    return Settings(_env_file=None, gemini_api_key=gemini_key, web_search="off",
                     sql_database="", image_descriptions="off", grade_documents=False,
                     reranker="none", auth="off")
 

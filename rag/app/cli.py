@@ -474,7 +474,7 @@ def cmd_serve(host: str, port: int, reload: bool) -> None:
     from app.observability import setup_logging
 
     settings = get_settings()
-    if settings.openai_api_key is None:
+    if settings.gemini_api_key is None:
         sys.exit(f"❌ {MISSING_KEY}")
     setup_logging(settings)  # Section 16: LOG_FORMAT=text or json
     print(f"📡 MovinMind API on http://{host}:{port}  ·  try it: http://{host}:{port}/docs")
@@ -484,7 +484,7 @@ def cmd_serve(host: str, port: int, reload: bool) -> None:
 
 
 def cmd_users(args) -> None:
-    """Section 11: users, their API keys and tokens. No OpenAI key needed."""
+    """Section 11: users, their API keys and tokens. No Gemini key needed."""
     import secrets
 
     settings = get_settings()

@@ -69,7 +69,7 @@ PERFORMANCE = [
     ("Measure", "UsageTracker: ms per step,\ntokens and $ per call", False),
     ("Cache", "exact: same question ·\nsemantic: same meaning+names", False),
     ("Parallel", "multi-query searches ·\nbatched context calls", False),
-    ("Route", "easy → gpt-4o-mini\nhard → STRONG_MODEL", False),
+    ("Route", "easy → LLM_MODEL\nhard → STRONG_MODEL", False),
     ("Budget", "CONTEXT_TOKEN_BUDGET ·\nMAX_ANSWER_TOKENS", False),
     ("Ledger", "GET /usage · cli usage ·\nUSER_DAILY_BUDGET_USD", False),
 ]

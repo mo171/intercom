@@ -16,7 +16,7 @@ model call is charged to the step that made it: "generate: 1,850 tokens, $0.0004
 One tracker per request: it is cheap, and requests never mix their numbers.
 
 What it can't see: embedding calls (no callbacks in LangChain; they cost ~1/10 of a cent
-per thousand questions with text-embedding-3-small) and calls made by other libraries
+per thousand questions with gemini-embedding-2) and calls made by other libraries
 with their own HTTP clients (NeMo's IORails engine, Section 14b).
 """
 
@@ -42,7 +42,7 @@ class Call:
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
-    cached_tokens: int = 0  # input tokens billed at the cached price (OpenAI prompt caching)
+    cached_tokens: int = 0  # input tokens billed at the cached price (prompt caching)
     ms: float = 0.0
 
 

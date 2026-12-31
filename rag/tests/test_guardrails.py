@@ -193,7 +193,8 @@ def test_redaction_finds_secrets_and_real_card_numbers_only():
 
 
 @pytest.mark.parametrize("secret", [
-    "dm_DemoFakeKey0000000000000000", "AKIAABCDEFGHIJKLMNOP", "ghp_" + "a1" * 18,
+    "dm_DemoFakeKey0000000000000000", "AIza" + "Fake0" * 7, "AQ." + "Fake0" * 8,
+    "AKIAABCDEFGHIJKLMNOP", "ghp_" + "a1" * 18,
     "eyJhbGciOiJIUzI1.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJlXw", "password: Summer2026!",
     "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n-----END RSA PRIVATE KEY-----",
 ])

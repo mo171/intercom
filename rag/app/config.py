@@ -51,12 +51,17 @@ class Settings(BaseSettings):
 
     app_name: str = "MovinMind"
 
-    # ---- OpenAI ----
+    # ---- Models (Google Gemini) ----
     # SecretStr hides the key when printed or logged: it shows '**********'.
-    openai_api_key: SecretStr | None = None
-    llm_model: str = "gpt-4o-mini"
+    gemini_api_key: SecretStr | None = None
+    llm_model: str = "gemini-3.1-flash-lite"
+    llm_timeout_seconds: float = 30.0  # one model call; then it counts as unavailable
     temperature: float = 0.0
-    embedding_model: str = "text-embedding-3-small"
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dimensions: int = 1024  # numbers per vector: the size of the database column
+    # Google counts each passage as a request. Its free tier allows 100 a minute, shared with
+    # visitors' questions, so uploads stay below it. 0 = no limit (a paid key)
+    embed_passages_per_minute: int = 80
 
     # ---- Vector store ----
     vector_store: Literal["chroma", "qdrant"] = "chroma"  # which database to use
@@ -79,7 +84,7 @@ class Settings(BaseSettings):
     top_k: int = 4  # chunks that finally reach the LLM
     retrieval_mode: RetrievalMode = "hybrid"  # hybrid = vectors + BM25 keywords
     fetch_k: int = 20  # candidates fetched per search, before reranking cuts them to top_k
-    # Reranker: "none", "llm" (OpenAI scores the candidates) or "cross-encoder" (a local
+    # Reranker: "none", "llm" (the LLM scores the candidates) or "cross-encoder" (a local
     # model, needs `uv sync --extra rerank`).
     reranker: RerankerName = "llm"
     cross_encoder_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
@@ -151,7 +156,7 @@ class Settings(BaseSettings):
     #   llm     a vision model describes each image in words; the description is embedded
     #           and searched like any chunk. One call per image, at ingestion only
     image_descriptions: ImageDescriptions = "llm"
-    vision_model: str = ""  # the model that reads images. Empty = LLM_MODEL (gpt-4o-mini can)
+    vision_model: str = ""  # the model that reads images. Empty = LLM_MODEL (Flash-Lite can)
     image_dir: str = "storage/images"  # where extracted images are kept, so the UI can show them
 
     # ---- Users and tenants (Section 11) ----
@@ -225,12 +230,12 @@ class Settings(BaseSettings):
     semantic_cache_threshold: float = 0.92
     # Model routing: off | rules (hard questions → STRONG_MODEL, for the answer only)
     model_routing: ModelRouting = "off"
-    strong_model: str = "gpt-4o"
+    strong_model: str = "gemini-3.5-flash-lite"
     context_token_budget: int = 0  # the passages sent to the answer, in tokens. 0 = all
     max_answer_tokens: int = 0  # the longest answer the model may write. 0 = no limit
     max_concurrency: int = 8  # model calls run at once by batches (ingestion)
     # Prices per 1M tokens, on top of the built-in ones (app/usage/prices.py), as JSON:
-    # {"gpt-4o-mini": [0.15, 0.075, 0.60]}  input, cached input, output
+    # {"gemini-3.1-flash-lite": [0.25, 0.025, 1.50]}  input, cached input, output
     model_prices: dict[str, list[float]] = {}
     # Every request's tokens and cost, per user (GET /usage, `cli usage`)
     usage_db: str = "storage/usage.db"

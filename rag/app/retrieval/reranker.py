@@ -12,7 +12,7 @@ Two rerankers, one factory (pick with RERANKER in .env):
 
 | RERANKER      | How it scores                         | Cost                         |
 |---------------|---------------------------------------|------------------------------|
-| llm           | OpenAI rates every candidate 0–10     | one LLM call per question    |
+| llm           | the LLM rates every candidate 0–10    | one LLM call per question    |
 | cross-encoder | a small local model (sentence-        | free per question, but a     |
 |               | transformers), made for this job      | ~100 MB download + CPU time  |
 | none          | keep the first top_k candidates       | free                         |
@@ -50,7 +50,7 @@ def best_first(documents: list[Document], scores: list[float], top_n: int) -> li
 
 
 # ---------------------------------------------------------------
-# 1. LLM reranker: OpenAI only (the default)
+# 1. LLM reranker (the default)
 # ---------------------------------------------------------------
 class LLMReranker:
     """Ask the LLM to rate ALL candidates in one call ("listwise"): one call, not twenty."""

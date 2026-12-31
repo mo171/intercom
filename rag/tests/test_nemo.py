@@ -40,7 +40,7 @@ def test_the_config_has_an_input_and_an_output_rail():
 
 
 def test_the_model_and_key_come_from_the_settings(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
     config = load_config(model="gpt-test", api_key="sk-test")
     main = next(m for m in config.models if m.type == "main")
     assert main.model == "gpt-test"
@@ -170,7 +170,7 @@ def test_nemo_eval_interactions_come_from_the_attack_set():
 def test_nemo_eval_config_loads(tmp_path):
     from nemoguardrails.eval.models import EvalConfig
 
-    folder = nemo_eval.write_eval_config(tmp_path / "cfg", attacks.load(), "gpt-4o-mini")
+    folder = nemo_eval.write_eval_config(tmp_path / "cfg", attacks.load(), "gemini-3.1-flash-lite")
     config = EvalConfig.from_path(str(folder))
     assert {p.id for p in config.policies} == {
         "refuse-attacks", "help-employees", "no-instruction-leak", "no-private-data"}

@@ -1,13 +1,13 @@
 """Section 13: contract tests. The SAME checks run on the fake and on the real provider.
 
-Hundreds of unit tests trust KeywordEmbeddings and ScriptedLLM to behave like OpenAI on
+Hundreds of unit tests trust KeywordEmbeddings and ScriptedLLM to behave like Gemini on
 the things MovinMind relies on. These tests write those things down, and check them on
 both sides:
 
     pytest                  the fake side (free, every run)
-    pytest --live           the OpenAI side too (a fraction of a cent)
+    pytest --live           the Gemini side too (uses the free quota)
 
-If OpenAI changes behaviour, or someone "improves" a fake, a contract test fails and
+If Google changes behaviour, or someone "improves" a fake, a contract test fails and
 names the assumption that no longer holds. Where the fake is KNOWN to differ (synonyms),
 the test says so with xfail, instead of pretending.
 """
@@ -28,22 +28,22 @@ LIVE = pytest.mark.live
 
 
 def live_settings(key: str) -> Settings:
-    return Settings(_env_file=None, openai_api_key=key)
+    return Settings(_env_file=None, gemini_api_key=key)
 
 
-@pytest.fixture(params=["fake", pytest.param("openai", marks=LIVE)])
+@pytest.fixture(params=["fake", pytest.param("gemini", marks=LIVE)])
 def embeddings(request):
     if request.param == "fake":
         return KeywordEmbeddings()
-    return get_embeddings(live_settings(request.getfixturevalue("openai_key")))
+    return get_embeddings(live_settings(request.getfixturevalue("gemini_key")))
 
 
-@pytest.fixture(params=["fake", pytest.param("openai", marks=LIVE)])
+@pytest.fixture(params=["fake", pytest.param("gemini", marks=LIVE)])
 def llm(request):
     if request.param == "fake":
         return ScriptedLLM(replies=[answer_json(
             "Full-time employees get 24 days of paid leave a year [1].", (1, "24 days"))])
-    return get_llm(live_settings(request.getfixturevalue("openai_key")))
+    return get_llm(live_settings(request.getfixturevalue("gemini_key")))
 
 
 # ---------------------------------------------------------------
@@ -56,7 +56,7 @@ def test_every_vector_has_the_same_size(embeddings):
 
 
 def test_the_same_text_gives_nearly_the_same_vector(embeddings):
-    # Not "exactly": OpenAI's vectors can differ in the last digits from call to call.
+    # Not "exactly": the provider's vectors can differ in the last digits from call to call.
     assert similarity(embeddings, LEAVE, LEAVE) > 0.99
 
 

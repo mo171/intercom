@@ -1,14 +1,14 @@
 """Section 13: every fake the tests use, in ONE place.
 
 This is the payoff of coding against LangChain's base classes. The app never asks for
-"ChatOpenAI" or "OpenAIEmbeddings": it asks for a BaseChatModel, an Embeddings, a
+"Gemini": it asks for a BaseChatModel, an Embeddings, a
 VectorStore, a BaseRetriever. Anything that fits the base class drops in, so a test can
 swap the paid, slow, random parts for free, fast, repeatable ones:
 
     real                      fake here               what the fake keeps
-    ChatOpenAI                ScriptedLLM             the replies, in order; what it was asked
+    ChatGoogleGenerativeAI    ScriptedLLM             the replies, in order; what it was asked
                               RuleLLM                 a reply chosen by what the prompt says
-    OpenAIEmbeddings          KeywordEmbeddings       similar words → similar vectors
+    GeminiEmbeddings          KeywordEmbeddings       similar words → similar vectors
     the hybrid retriever      FixedRetriever          the passages; the queries it got
     Tavily / DuckDuckGo       FakeWeb                 one result page, or an error
 
@@ -236,3 +236,17 @@ class FakeWeb:
             raise WebSearchError("rate limited")
         return [web_document("Berlin weather", "https://example.com/weather",
                              "Berlin: 4°C and cloudy today.")]
+
+
+# ---------------------------------------------------------------
+# Errors from the model provider
+# ---------------------------------------------------------------
+def provider_error(code: int, status: str) -> Exception:
+    """What a failed Gemini call raises, wrapped the way LangChain wraps it."""
+    from google.genai.errors import ClientError, ServerError
+
+    kind = ServerError if code >= 500 else ClientError
+    cause = kind(code, {"error": {"code": code, "status": status, "message": status}})
+    wrapped = RuntimeError("Error calling model")
+    wrapped.__cause__ = cause
+    return wrapped

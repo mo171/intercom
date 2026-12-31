@@ -7,7 +7,6 @@ in-memory vector store. That is dependency injection paying off.
 import json
 
 import httpx
-import openai
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.documents import Document
@@ -24,7 +23,7 @@ from app.api.services import ChatService, DocumentService, Services, build_servi
 from app.generation.prompts import versions
 from app.graph.builder import build_graph
 from app.retrieval import reranker
-from tests.fakes import FixedRetriever, passages
+from tests.fakes import FixedRetriever, passages, provider_error
 from tests.fakes import answer_json as as_json
 
 LEAVE = "Every full-time employee receives 24 days of paid leave per calendar year."
@@ -84,9 +83,9 @@ def test_ready_checks_the_vector_store(api_settings):
                                           "session_store": "ok"}}
 
 
-def test_no_openai_key_stops_the_server_at_startup(api_settings):
-    no_key = api_settings.model_copy(update={"openai_api_key": None})
-    with pytest.raises(RuntimeError, match="OPENAI_API_KEY is not set"):
+def test_no_gemini_key_stops_the_server_at_startup(api_settings):
+    no_key = api_settings.model_copy(update={"gemini_api_key": None})
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY is not set"):
         build_services(no_key)
 
 
@@ -172,13 +171,14 @@ def test_a_bug_becomes_a_500_without_leaking_details(api_settings):
     assert "hunter2" not in response.text
 
 
-def test_openai_errors_get_a_precise_status():
-    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
-    rate_limited = openai.RateLimitError(
-        "slow down", response=httpx.Response(429, request=request), body=None)
+def test_model_provider_errors_get_a_precise_status():
+    rate_limited = provider_error(429, "RESOURCE_EXHAUSTED")
     assert (to_api_error(rate_limited).status, to_api_error(rate_limited).code) == (
         429, "llm_rate_limited")
-    assert to_api_error(openai.APIConnectionError(request=request)).status == 503
+    assert to_api_error(provider_error(503, "UNAVAILABLE")).status == 503
+    assert to_api_error(httpx.ConnectError("refused")).status == 503
+    assert to_api_error(provider_error(400, "API_KEY_INVALID")).code == "llm_auth_failed"
+    assert to_api_error(provider_error(400, "INVALID_ARGUMENT")).code == "internal_error"
     assert to_api_error(KeyError("x")).code == "internal_error"
 
 
@@ -351,7 +351,7 @@ def test_info_gives_the_ui_its_menus_and_no_secrets(api_settings):
     routed = {e["target"] for e in info["graph"]["edges"] if e["conditional"]}
     assert routed == {"chat", "transform"}  # the router picks one of these
     assert info["api_key_required"] is False and ".md" in info["supported_types"]
-    assert "sk-test" not in response.text  # the OpenAI key never leaves the server
+    assert "sk-test" not in response.text  # the model key never leaves the server
 
 
 @pytest.mark.parametrize(("installed", "rerankers"), [

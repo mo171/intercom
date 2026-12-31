@@ -179,7 +179,7 @@ def show_citations(citations: list[dict]) -> None:
 
 
 def usage_text(message: dict) -> str:
-    """Section 15: ' · ⚡ cached · 1,850 tokens · $0.00041 · gpt-4o' (from ChatResponse)."""
+    """Section 15: ' · ⚡ cached · 1,850 tokens · $0.00041 · gemini-3.1-flash-lite'"""
     usage, parts = message.get("usage") or {}, []
     if message.get("cached"):
         parts.append(f"⚡ cached ({message['cached']})")
@@ -271,7 +271,7 @@ def cannot_connect(error: api.ApiError) -> None:
             "Since Section 7 this app talks to the API. Start it in a second terminal:\n\n"
             "`uv run python -m app.cli serve`\n\n"
             "then refresh this page. If `serve` stops with a message (for example "
-            "OPENAI_API_KEY is not set), fix that first. API somewhere else? Set "
+            "GEMINI_API_KEY is not set), fix that first. API somewhere else? Set "
             "`MOVINMIND_API_URL` in `.env`."
         )
     elif error.code in ("invalid_token", "not_authenticated") and "auth" in st.session_state:

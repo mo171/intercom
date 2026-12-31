@@ -5,10 +5,10 @@ A log line says "POST /chat took 9 s". A trace says WHY:
 
     POST /chat                                  9.1 s
     └─ movinmind.graph                           9.0 s
-       ├─ route         ── ChatOpenAI  0.7 s    in 412 · out 2 tokens
+       ├─ route         ── Gemini      0.7 s    in 412 · out 2 tokens
        ├─ retrieve      ── retriever   0.4 s    20 documents
-       ├─ rerank        ── ChatOpenAI  5.1 s    ← this one
-       └─ generate      ── ChatOpenAI  1.3 s    in 1,850 · out 61 tokens
+       ├─ rerank        ── Gemini      5.1 s    ← this one
+       └─ generate      ── Gemini      1.3 s    in 1,850 · out 61 tokens
 
 Two ways, pick one or both (TRACING):
 
@@ -192,7 +192,7 @@ class OtelCallback(BaseCallbackHandler):
         self.parents[run_id] = parent_run_id
         params = invocation_params or {}
         self._start(run_id, parent_run_id, f"chat {params.get('model', '')}".strip(), {
-            "gen_ai.system": "openai", "gen_ai.operation.name": "chat",
+            "gen_ai.system": "gcp.gemini", "gen_ai.operation.name": "chat",
             "gen_ai.request.model": params.get("model") or params.get("model_name"),
             "movinmind.node": (metadata or {}).get("langgraph_node"),
             "movinmind.started": time.time()})

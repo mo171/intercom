@@ -50,7 +50,7 @@ def add_llm_context(chunks: list[Document], documents: list[Document],
     Section 15: chain.batch() sends the calls `max_concurrency` at a time instead of one
     after another: data/sample's 38 chunks take 5.6 s instead of 35.8 s (evals/perf.py
     --ingest). The prompt puts the DOCUMENT first and the chunk last, so the calls about
-    one document share their start. OpenAI's prompt cache bills a shared start of 1,024
+    one document share their start. the provider's prompt cache bills a shared start of 1,024
     tokens or more (a document of ~4,000+ characters) at half price; data/sample's
     documents are shorter, so there it saves nothing."""
     full_text: dict[str, str] = {}

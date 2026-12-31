@@ -2,7 +2,7 @@
 Section 15: tune SEMANTIC_CACHE_THRESHOLD on pairs of questions, with the real embeddings.
 
     uv run python -m evals.cache_eval
-    uv run python -m evals.cache_eval --set embedding_model=text-embedding-3-large
+    uv run python -m evals.cache_eval --set embedding_model=gemini-embedding-001
 
 evals/datasets/cache_pairs.v1.jsonl holds pairs of questions:
 
@@ -58,8 +58,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     overrides = parse_overrides(args.set)
     settings = Settings(**overrides) if overrides else get_settings()
-    if settings.openai_api_key is None:
-        print("evals.cache_eval embeds the questions: it needs OPENAI_API_KEY.")
+    if settings.gemini_api_key is None:
+        print("evals.cache_eval embeds the questions: it needs GEMINI_API_KEY.")
         return 2
     from app.providers.embeddings import get_embeddings
 

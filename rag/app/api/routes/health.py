@@ -5,7 +5,7 @@ GET /health/ready   "can it serve requests?"  200 ready, or 503 if the vector st
 
 Two questions, two endpoints. A container platform (Docker, Kubernetes) restarts a
 server whose /health fails, and stops sending traffic to one whose /health/ready fails.
-If /health checked OpenAI, an OpenAI outage would make the platform restart every
+If /health checked Gemini, a Gemini outage would make the platform restart every
 server, over and over, for nothing.
 """
 
@@ -27,7 +27,7 @@ def health(services: ServicesDep) -> Health:
 
 @router.get("/ready", response_model=Readiness, responses={503: {"model": Readiness}})
 def ready(service: DocumentServiceDep, sessions: SessionServiceDep):
-    # (A missing OpenAI key is caught earlier: the server refuses to start without one.)
+    # (A missing Gemini key is caught earlier: the server refuses to start without one.)
     checks = {}
     try:
         service.count()  # cheap: counts chunks without reading them

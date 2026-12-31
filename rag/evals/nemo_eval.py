@@ -156,9 +156,9 @@ def main(argv: list[str] | None = None) -> int:
     from app.config import get_settings
 
     settings = get_settings()
-    if not os.environ.get("OPENAI_API_KEY") and settings.openai_api_key:
-        # NeMo's OpenAI clients read the environment: this process only, never a file
-        os.environ["OPENAI_API_KEY"] = settings.openai_api_key.get_secret_value()
+    if not os.environ.get("GOOGLE_API_KEY") and settings.gemini_api_key:
+        # NeMo's model clients read the environment: this process only, never a file
+        os.environ["GOOGLE_API_KEY"] = settings.gemini_api_key.get_secret_value()
     judge_model = args.judge or settings.judge_model or settings.llm_model
 
     items = [i for i in load() if i["target"] == "question"][: args.limit]

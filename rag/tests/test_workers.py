@@ -6,7 +6,6 @@ fakeredis instead of a Redis server. The RQ worker is real (SimpleWorker, burst 
 """
 
 import httpx
-import openai
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -19,6 +18,7 @@ from app.ingestion.index import DocumentIndex, delete_file, index_file, settings
 from app.ingestion.pipeline import ingest
 from app.workers import Ingestor, MemoryJobStore
 from app.workers.jobs import PREFIX, RedisJobStore
+from tests.fakes import provider_error
 
 fakeredis = pytest.importorskip("fakeredis")
 
@@ -52,8 +52,7 @@ class FailingEmbeddings(DeterministicFakeEmbedding):
     """The embedding API can't be reached: a transient error."""
 
     def embed_documents(self, texts):
-        request = httpx.Request("POST", "https://api.openai.com/v1/embeddings")
-        raise openai.APIConnectionError(request=request)
+        raise httpx.ConnectError("the embedding API could not be reached")
 
 
 @pytest.fixture
@@ -194,7 +193,7 @@ def test_a_transient_error_is_raised_for_a_retry_until_the_last_attempt(chunked,
     ingestor = Ingestor(InMemoryVectorStore(FailingEmbeddings(size=16)), chunked, jobs,
                         DocumentIndex())
     jobs.create("j1", [path.name], "northwind")
-    with pytest.raises(openai.APIConnectionError):
+    with pytest.raises(httpx.ConnectError):
         ingestor.run_file("j1", 0, str(path), "northwind", "everyone", last_attempt=False)
     file = jobs.get("j1")[0].files[0]
     assert file.status == "queued" and "retrying" in file.error
@@ -228,8 +227,7 @@ def test_errors_are_transient_through_their_causes():
             raise RuntimeError("the vector store could not be reached") from error
     except RuntimeError as wrapped:
         assert is_transient(wrapped)  # wrapped, but caused by a network error
-    assert is_transient(openai.RateLimitError("slow down", response=httpx.Response(
-        429, request=request), body=None))
+    assert is_transient(provider_error(429, "RESOURCE_EXHAUSTED"))
     assert not is_transient(ValueError("not a PDF"))
 
 

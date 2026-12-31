@@ -52,7 +52,7 @@ def require_api_key(
 ) -> None:
     """AUTH=off: if API_KEY is set in .env, every request must send it in X-API-Key.
 
-    Every answer costs OpenAI tokens: an open endpoint on the internet is a bill anyone
+    Every answer costs model tokens: an open endpoint on the internet is a bill anyone
     can run up. One shared key says "someone we trust", not WHO: Section 11's AUTH=on
     gives every user their own key.
     """

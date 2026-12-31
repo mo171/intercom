@@ -6,7 +6,7 @@ and finally make it production-ready (evaluation, security, observability, deplo
 
 Full outline: **[syllabus.md](syllabus.md)**
 
-**Stack:** Python · OpenAI API · LangChain · LangGraph · Chroma · Streamlit · FastAPI · (later) Redis, Docker, Google Cloud (`gcloud`) for deployment
+**Stack:** Python · Gemini API · LangChain · LangGraph · Chroma · Streamlit · FastAPI · (later) Redis, Docker, Google Cloud (`gcloud`) for deployment
 
 ---
 
@@ -44,7 +44,7 @@ All sections live in this folder; there are no per-section branches to check out
 
 ```bash
 cd rag
-cp .env.example .env                # once: add your OPENAI_API_KEY (.env is never committed)
+cp .env.example .env                # once: add your GEMINI_API_KEY (.env is never committed)
 uv sync
 ```
 
@@ -127,7 +127,7 @@ chunks don't sit side by side.
 ├── observability/       ← Prometheus config and alert rules, the Grafana dashboard, Cloud Monitoring alerts (from 16)
 ├── docker-compose.yml   ← optional servers: Qdrant (from 03), Redis and Postgres (from 08), Prometheus, Grafana and Jaeger (16); Redis is also the ingestion queue (17)
 ├── pyproject.toml       ← dependencies (managed by uv)
-└── .env.example         ← copy to .env and add your OpenAI API key
+└── .env.example         ← copy to .env and add your Gemini API key
 ```
 
 **Rule of thumb:**
@@ -139,14 +139,14 @@ chunks don't sit side by side.
 
 ## 3. Quick start
 
-Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), an [OpenAI API key](https://platform.openai.com/api-keys).
+Prerequisites: Python 3.11+, [uv](https://docs.astral.sh/uv/), a free [Gemini API key](https://aistudio.google.com/api-keys).
 
 ```bash
 # 1. Install dependencies into a local .venv
 uv sync
 
 # 2. Configure
-cp .env.example .env          # then put your OPENAI_API_KEY in .env
+cp .env.example .env          # then put your GEMINI_API_KEY in .env
 
 # 3. Check everything works
 uv run python scripts/check_setup.py
@@ -191,10 +191,10 @@ flowchart LR
 |---|---|---|
 | Load | `app/ingestion/loaders.py` | Read files into LangChain `Document`s (text + metadata). From 10: PDF tables as tables, images described by a vision model |
 | Chunk | `app/ingestion/chunker.py` | Split documents into chunks (fixed, recursive or by section) |
-| Embed | `app/providers/embeddings.py` | `OpenAIEmbeddings`: turn text into vectors |
+| Embed | `app/providers/embeddings.py` | `GeminiEmbeddings`: turn text into vectors |
 | Store | `app/providers/vectorstore.py` | `Chroma` or `Qdrant`: save vectors and search them |
 | Retrieve | `app/retrieval/` | Find the right chunks: vector or hybrid (BM25) search, then rerank (from 04) |
-| Generate | `app/generation/` | Prompt template + `ChatOpenAI` → answer (from 05: versioned prompt files → a structured answer with checked citations, streamed) |
+| Generate | `app/generation/` | Prompt template + `ChatGoogleGenerativeAI` → answer (from 05: versioned prompt files → a structured answer with checked citations, streamed) |
 | Serve | `app/api/` | (from 06) FastAPI: `/chat`, streamed `/chat/stream`, `/documents` uploads, `/health` |
 | UI | `ui/` | (from 07) A thin client: every click is an HTTP call to the API (`ui/client.py`) |
 | Remember | `app/memory/` | (from 08) Conversations kept on the server; each prompt gets a summary + the latest messages, within a token budget |

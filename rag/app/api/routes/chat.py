@@ -42,7 +42,7 @@ def sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
-# `def`, not `async def`: the graph makes blocking calls (OpenAI, the vector store).
+# `def`, not `async def`: the graph makes blocking calls (Gemini, the vector store).
 # FastAPI runs a plain `def` route in a worker thread, so one slow answer doesn't
 # freeze the server for everyone else. (An `async def` route doing blocking work would.)
 @router.post("/chat", response_model=ChatResponse)

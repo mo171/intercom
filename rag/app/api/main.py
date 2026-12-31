@@ -5,7 +5,7 @@ The FastAPI app: MovinMind as an HTTP service.
 
 create_app() puts the pieces together:
 
-    lifespan      build the services ONCE at startup (graph, vector store, OpenAI client)
+    lifespan      build the services ONCE at startup (graph, vector store, Gemini client)
     middleware    give every request an id (X-Request-ID), a span (TRACING=otel), a
                   log line and its metrics (Section 16)
     errors        every failure → one JSON shape (errors.py)

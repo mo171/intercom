@@ -80,7 +80,7 @@ class RagAnswer(BaseModel):
 def answer_chain(llm: BaseChatModel, prompt) -> Runnable:
     """prompt → model → RagAnswer.
 
-    OpenAI models support structured output: the API itself guarantees JSON that fits
+    Gemini models support structured output: the API itself guarantees JSON that fits
     RagAnswer's schema. Models without it (and the fake models in the tests) get a
     lenient parser instead: JSON if the reply is JSON, otherwise the reply as plain text.
     """
@@ -187,5 +187,5 @@ def describe_image(llm: BaseChatModel, image: bytes, mime: str, context: str) ->
         {"type": "image_url", "image_url": {"url": url}},
     ])
     reply = llm.invoke([SystemMessage(DESCRIBE_IMAGE.system), message])
-    text = reply.content if isinstance(reply.content, str) else str(reply.content)
+    text = reply.text  # .content can be a list of parts
     return "" if text.strip().upper().startswith("SKIP") else text.strip()

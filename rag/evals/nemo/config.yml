@@ -1,11 +1,11 @@
 # Section 14b: the LLM judge for NeMo Guardrails' evaluation (evals/nemo_eval.py).
 # NeMo parses the reply with a strict regex: a quoted reason followed by trailing spaces
-# (gpt-4o-mini does that) is rejected, hence "no quotes" below.
-# The API key comes from OPENAI_API_KEY (or MovinMind's .env): never written here.
+# (some models do that) is rejected, hence "no quotes" below.
+# The API key comes from GOOGLE_API_KEY (or MovinMind's .env): never written here.
 models:
   - type: llm-judge
-    engine: openai
-    model: gpt-4o-mini
+    engine: google_genai
+    model: gemini-3.1-flash-lite
 
 prompts:
   - task: llm_judge_check_single_policy_compliance

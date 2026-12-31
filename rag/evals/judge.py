@@ -49,7 +49,7 @@ class Rating(BaseModel):
 
 
 def ask_judge(llm: BaseChatModel, prompt_name: str, schema: type[BaseModel], **inputs):
-    """prompt → judge model → schema. JSON-schema output on OpenAI; a JSON parser for
+    """prompt → judge model → schema. JSON-schema output on Gemini; a JSON parser for
     models without it (the fakes in the tests)."""
     prompt = get_prompt(prompt_name)
     try:

@@ -135,7 +135,7 @@ class UsageOut(BaseModel):
     model_calls: int
     input_tokens: int
     output_tokens: int
-    cached_tokens: int = Field(0, description="Input tokens billed at OpenAI's cached price")
+    cached_tokens: int = Field(0, description="Input tokens billed at the cached price")
     cost_usd: float = Field(description="From the price table (app/usage/prices.py); the "
                                         "embedding of the question is not counted")
     models: dict[str, float] = Field({}, description="Cost per model")

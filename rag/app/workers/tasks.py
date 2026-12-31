@@ -13,7 +13,7 @@ Failures, two kinds:
 
     permanent   a broken PDF, an unsupported file: trying again gives the same error.
                 The file is marked failed, the others carry on.
-    transient   OpenAI rate limit, a network error, the vector database restarting:
+    transient   the model provider's rate limit, a network error, the vector database restarting:
                 raise, and RQ runs the task again (INGEST_RETRIES, after 10 s, then 60 s).
                 Only the last attempt marks the file failed.
 
@@ -25,20 +25,16 @@ import logging
 import time
 from pathlib import Path
 
-import httpx
-import openai
 from langchain_core.vectorstores import VectorStore
 
 from app.ingestion.index import DocumentIndex, index_file
 from app.observability import logs
+from app.providers.errors import causes, provider_problem
 
 log = logging.getLogger("movinmind.workers")
 
 # Worth trying again: the same request may work in a minute.
-TRANSIENT: tuple[type[BaseException], ...] = (
-    openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError,
-    httpx.TransportError,  # a server that didn't answer (connect, read, timeout)
-    ConnectionError, TimeoutError)
+TRANSIENT: tuple[type[BaseException], ...] = ()
 try:  # Qdrant down: its client wraps the httpx error in its own exception
     from qdrant_client.http.exceptions import ResponseHandlingException
 
@@ -49,13 +45,9 @@ except ImportError:
 
 def is_transient(error: BaseException) -> bool:
     """The error, or one it was raised from (`raise ... from`), is worth a retry."""
-    seen = set()
-    while error is not None and id(error) not in seen:
-        if isinstance(error, TRANSIENT):
-            return True
-        seen.add(id(error))
-        error = error.__cause__ or error.__context__
-    return False
+    if provider_problem(error) in ("rate_limited", "unavailable"):
+        return True
+    return any(isinstance(cause, TRANSIENT) for cause in causes(error))
 
 
 class Ingestor:

@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models import FakeListChatModel
+from langchain_core.messages import AIMessage
 from langchain_core.vectorstores import InMemoryVectorStore
 from PIL import Image
 
@@ -36,6 +37,7 @@ from app.ingestion.metadata import source_label
 from app.ingestion.pipeline import ingest, load_options
 from app.retrieval.retriever import retrieve
 from app.tools.database import SqlDatabase, column_type, load_csv_table
+from tests.fakes import ScriptedLLM
 
 REPORT = ROOT / "data" / "sample" / "northwind_annual_report_2026.pdf"
 EMBEDDINGS = DeterministicFakeEmbedding(size=32)
@@ -151,6 +153,12 @@ def test_describe_image_sends_the_picture_inside_the_message():
     assert describe_image(llm, b"x", "image/png", "") == ""  # SKIP → nothing to keep
 
 
+def test_a_description_that_arrives_in_parts_is_stored_as_plain_text():
+    llm = ScriptedLLM(replies=[AIMessage([{"type": "text", "text": "A pie chart: "},
+                                          {"type": "text", "text": "52% enterprise."}])])
+    assert describe_image(llm, b"x", "image/png", "") == "A pie chart: 52% enterprise."
+
+
 # ---------------------------------------------------------------
 # Chunking and labels
 # ---------------------------------------------------------------
@@ -201,7 +209,8 @@ def test_load_options_follow_the_settings_and_make_no_model_until_needed(monkeyp
     options = load_options(settings)
     assert options.pdf_parser == "text" and options.describe is None
     assert options.image_dir == ROOT / "storage" / "images" / "northwind"  # Section 11: a tenant's
-    on = settings.model_copy(update={"image_descriptions": "llm", "vision_model": "gpt-4o"})
+    on = settings.model_copy(update={"image_descriptions": "llm",
+                                     "vision_model": "gemini-3.5-flash-lite"})
     assert load_options(on).describe is not None  # made, not called: still no model
     assert load_options(on, describe_images=False).describe is None  # `inspect` is free
 

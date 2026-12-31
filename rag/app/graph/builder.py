@@ -216,6 +216,6 @@ def make_guards(settings: Settings, llm: BaseChatModel) -> dict:
 
 
 def create_graph(settings: Settings):
-    """Build the graph with the real components (OpenAI + the chosen vector DB)."""
+    """Build the graph with the real components (Gemini + the chosen vector DB)."""
     vector_store = get_vector_store(settings, get_embeddings(settings))
     return graph_from_store(vector_store, get_llm(settings), settings)

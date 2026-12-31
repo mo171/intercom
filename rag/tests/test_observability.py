@@ -107,15 +107,15 @@ def test_an_answer_becomes_metrics():
 
     metrics = Metrics()
     usage = Usage(latency_ms=1500, steps=[Step("generate", 900.0)],
-                  models={"gpt-4o-mini": 0.0004},
-                  tokens={"gpt-4o-mini": {"input": 1800, "output": 60, "cached": 0}})
+                  models={"gemini-3.1-flash-lite": 0.0004},
+                  tokens={"gemini-3.1-flash-lite": {"input": 1800, "output": 60, "cached": 0}})
     metrics.observe_answer(ChatResponse(answer="24 days", route="documents", answerable=True,
-                                        model="gpt-4o-mini"), usage)
+                                        model="gemini-3.1-flash-lite"), usage)
     text = metrics.export()[0].decode()
-    assert ('movinmind_answers_total{cache="miss",model="gpt-4o-mini",route="documents"} 1.0'
-            in text)
-    assert 'movinmind_llm_tokens_total{kind="input",model="gpt-4o-mini"} 1800.0' in text
-    assert 'movinmind_llm_cost_usd_total{model="gpt-4o-mini"} 0.0004' in text
+    assert ('movinmind_answers_total{cache="miss",model="gemini-3.1-flash-lite",'
+            'route="documents"} 1.0' in text)
+    assert 'movinmind_llm_tokens_total{kind="input",model="gemini-3.1-flash-lite"} 1800.0' in text
+    assert 'movinmind_llm_cost_usd_total{model="gemini-3.1-flash-lite"} 0.0004' in text
     assert 'movinmind_node_seconds_count{node="generate"} 1.0' in text
     assert 'kind="cached"' not in text  # zero: not even a series
 

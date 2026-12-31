@@ -31,8 +31,8 @@ LEAVE = "Every full-time employee receives 24 days of paid leave per calendar ye
 
 
 def billed(text: str, inp: int, out: int, cached: int = 0,
-           model: str = "gpt-4o-mini-2024-07-18") -> AIMessage:
-    """A reply carrying what OpenAI returns with it: usage_metadata and the model name."""
+           model: str = "gemini-3.1-flash-lite-001") -> AIMessage:
+    """A reply carrying what the provider returns with it: usage_metadata and the model name."""
     return AIMessage(text, usage_metadata={
         "input_tokens": inp, "output_tokens": out, "total_tokens": inp + out,
         "input_token_details": {"cache_read": cached}},
@@ -50,8 +50,8 @@ ANSWER = answer_json("You get 24 days [1].", (1, "24 days of paid leave"))
 # Prices
 # ---------------------------------------------------------------
 def test_a_dated_model_name_gets_its_family_price_not_a_shorter_one():
-    assert price_of("gpt-4o-mini-2024-07-18") == price_of("gpt-4o-mini")
-    assert price_of("gpt-4o-2024-08-06") == price_of("gpt-4o")  # not gpt-4o-mini
+    table = price_table({"gemini-3.1-flash": [9, 9, 9]})  # a shorter name that also matches
+    assert price_of("gemini-3.1-flash-lite-001", table) == table["gemini-3.1-flash-lite"]
     assert price_of("some-local-model") is None
 
 
@@ -63,8 +63,8 @@ def test_cached_input_tokens_cost_less():
 
 
 def test_prices_can_be_overridden_from_the_settings():
-    table = price_table({"gpt-4o-mini": [1, 1, 1], "my-model": [2, 1, 3]})
-    assert table["gpt-4o-mini"] == Price(1, 1, 1) and table["my-model"] == Price(2, 1, 3)
+    table = price_table({"gemini-3.1-flash-lite": [1, 1, 1], "my-model": [2, 1, 3]})
+    assert table["gemini-3.1-flash-lite"] == Price(1, 1, 1) and table["my-model"] == Price(2, 1, 3)
     with pytest.raises(ValueError, match="MODEL_PRICES"):
         Settings(_env_file=None, model_prices={"x": [1, 2]})
 
@@ -82,10 +82,10 @@ def test_the_tracker_charges_each_model_call_to_its_node():
         ("route", 300, 2), ("generate", 1500, 60)]
     assert list(usage.node_ms()) == ["route", "transform", "retrieve", "rerank", "generate"]
     assert usage.calls == 2 and usage.cached_tokens == 1024
-    mini = Price(0.15, 0.075, 0.60)
+    mini = Price(0.25, 0.025, 1.50)
     expected = mini.cost(300, 2) + mini.cost(1500, 60, 1024)
     assert usage.cost_usd == pytest.approx(expected)
-    assert usage.models == {"gpt-4o-mini-2024-07-18": pytest.approx(expected)}
+    assert usage.models == {"gemini-3.1-flash-lite-001": pytest.approx(expected)}
     assert "2 model calls" in usage.line() and "1,862 tokens" in usage.line()
 
 
