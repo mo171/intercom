@@ -1,6 +1,6 @@
 # RAG plan
 
-How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 and 1 are done; the rest isn't built yet.
+How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 2 are done; the rest isn't built yet.
 
 Labels used below: **Checked** was run or read for this plan. **Target** is a goal we haven't measured.
 
@@ -229,15 +229,26 @@ The read-only SQL tool with its safety checks. It stays in the code with its tes
 
 ### Rewrite
 
-| Part        | Change                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------- |
-| Store       | A Neon store with one search query, using Postgres' BM25 index (`lakebase_text`) and pgvector |
-| Prompts     | From "employees of a company" to "visitors of {business}"                                     |
-| Results     | `answered`, `small_talk`, `declined`, or `handoff` with a reason                              |
-| Model calls | Async, so a cancelled chat stops costing money                                                |
-| Timeouts    | A limit per step, one retry, then hand off. A backup model if the main one is down            |
-| Logs        | One line per answer: request ID, step times, tokens, cost. Never the message text             |
-| Test data   | From Northwind HR to a shop's support questions                                               |
+| Part        | Change                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| Store       | One search query in Neon: pgvector for meaning and Postgres' own full-text search for keywords |
+| Prompts     | From "employees of a company" to "visitors of {business}"                                      |
+| Results     | `answered`, `small_talk`, `declined`, or `handoff` with a reason                               |
+| Model calls | Async, so a cancelled chat stops costing money                                                 |
+| Timeouts    | A limit per step, one retry, then hand off. A backup model if the main one is down             |
+| Logs        | One line per answer: request ID, step times, tokens, cost. Never the message text              |
+| Test data   | From Northwind HR to a shop's support questions                                                |
+
+### How the search was chosen
+
+Measured on the sample documents, 31 questions including 6 in Hindi and Hinglish. "Found" means the right passage was in the top four:
+
+| Search                                                   | Found    |
+| -------------------------------------------------------- | -------- |
+| Meaning, plus the RAG's old keyword ranking              | 28 of 31 |
+| Meaning, plus Postgres' own English text search (chosen) | 31 of 31 |
+
+We didn't need Neon's newer BM25 extension (`lakebase_text`, version 0.1.3 on this database). It can replace the keyword half later without changing anything else.
 
 ### The API
 
@@ -275,14 +286,14 @@ These are goals. Each phase measures them.
 
 All made by the website's migrations, on the `development` branch first.
 
-| Table         | Change                                                                                |
-| ------------- | ------------------------------------------------------------------------------------- |
-| `chunks`      | Add `section`, `page`, `content_type`, `access_group`, `flagged`, and a keyword index |
-| `sources`     | Add `access_group`, `notes`, and `index_version` to know what needs reindexing        |
-| `workspaces`  | Add `show_citations`, off by default                                                  |
-| `messages`    | Add `citations` for agent replies                                                     |
-| `agent_turns` | Add RAG request ID and step timings. Scores become 0–1 relevance                      |
-| New user      | `rag_service`, limited to `chunks` and `sources`                                      |
+| Table         | Change                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `chunks`      | Done: `section`, `page`, `content_type`, `access_group`, `flagged`, and a generated `search` column with its index |
+| `sources`     | Done: `access_group`, `notes`, and `index_version` to know what needs reindexing                                   |
+| `workspaces`  | Add `show_citations`, off by default                                                                               |
+| `messages`    | Add `citations` for agent replies                                                                                  |
+| `agent_turns` | Add RAG request ID and step timings. Scores become 0–1 relevance                                                   |
+| New user      | Done: `rag_service`, limited to `chunks` and `sources`                                                             |
 
 Vectors stay at 1,024 numbers, so the current column fits. Search starts exact within a workspace, which is the most accurate, and switches to a vector index only for workspaces large enough to need it.
 
@@ -352,7 +363,7 @@ Models, chunk size and thresholds are picked by these numbers. If the lighter Ge
 | --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | 0   | **Safety** (done)      | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                       |
 | 1   | **Clean up** (done)    | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass |
-| 2   | **Shared Neon**        | Migrations applied, `rag_service` created, indexing and search run in Postgres, old-fact bug gone                        |
+| 2   | **Shared Neon** (done) | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone           |
 | 3   | **Tenancy and passes** | All five walls built, and tests fail to break them                                                                       |
 | 4   | **Behaviour**          | The flow in section 4, with handoffs and citations on or off                                                             |
 | 5   | **Files**              | Every version 1 type works, bad files fail with clear reasons                                                            |
@@ -362,7 +373,7 @@ Models, chunk size and thresholds are picked by these numbers. If the lighter Ge
 | 9   | **Website look**       | Citations switch, chat bubble, uploads, inbox, landing page, docs                                                        |
 | 10  | **Launch check**       | Full manual checklist, cache, alerts, backup model                                                                       |
 
-Two parts of "Remove" stay until their replacement works: Chroma goes in phase 2, and the old sign-in goes in phase 3. Every commit leaves a working RAG.
+The old sign-in stays until its replacement works in phase 3. Every commit leaves a working RAG.
 
 Phases 0 to 7 don't change the running website, apart from added database columns. Each phase ends with a check and a commit you approve.
 
@@ -370,18 +381,17 @@ Phases 0 to 7 don't change the running website, apart from added database column
 
 ## 14. Risks
 
-| Risk                                                    | Plan                                                                                                                                               |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Strict answers hand off too often                       | The "answers when it could" measure guards against it                                                                                              |
-| Someone spams a public widget and runs up AI costs      | Instance and budget caps in version 1. A per-visitor limit needs your OK: the PRD excludes it                                                      |
-| Neon Free fills up                                      | Row and page limits, and an hourly instead of 15-minute job                                                                                        |
-| Free Gemini reaches its limit mid-demo                  | 15 model calls a minute is about 4 questions today, 5 after phase 4. A second model takes the overflow, then a person. For a crowd, use a paid key |
-| Google may use and review free-tier text                | Demo data only. Move to a paid key before any real customer or European visitor                                                                    |
-| Changing the embedding model later means reindexing     | `index_version` marks what to redo, and originals stay in the bucket                                                                               |
-| Keyword search in Hindi                                 | Neon's docs don't mention it. Meaning-based search carries it. The test set decides                                                                |
-| `lakebase_text` is young (version 0.1.3 on your branch) | Postgres' built-in keyword search is the fallback, behind the same function                                                                        |
-| A long file outlasts the jobs function                  | Neon allows 15 minutes per run. Files are capped to finish in 10, and a retry continues the work                                                   |
-| Cancelled chats may keep running on Cloud Run           | Tested in phase 7                                                                                                                                  |
+| Risk                                                | Plan                                                                                                                                               |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Strict answers hand off too often                   | The "answers when it could" measure guards against it                                                                                              |
+| Someone spams a public widget and runs up AI costs  | Instance and budget caps in version 1. A per-visitor limit needs your OK: the PRD excludes it                                                      |
+| Neon Free fills up                                  | Row and page limits, and an hourly instead of 15-minute job                                                                                        |
+| Free Gemini reaches its limit mid-demo              | 15 model calls a minute is about 4 questions today, 5 after phase 4. A second model takes the overflow, then a person. For a crowd, use a paid key |
+| Google may use and review free-tier text            | Demo data only. Move to a paid key before any real customer or European visitor                                                                    |
+| Changing the embedding model later means reindexing | `index_version` marks what to redo, and originals stay in the bucket                                                                               |
+| Keyword search in Hindi                             | Neon's docs don't mention it. Meaning-based search carries it. The test set decides                                                                |
+| A long file outlasts the jobs function              | Neon allows 15 minutes per run. Files are capped to finish in 10, and a retry continues the work                                                   |
+| Cancelled chats may keep running on Cloud Run       | Tested in phase 7                                                                                                                                  |
 
 ## 15. AI models
 

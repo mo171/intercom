@@ -19,13 +19,23 @@ START → guard_input → route ─┬─ chat ──────► chat ──
 - **guard_input** stops attempts to change the instructions, before any model call.
 - **route** separates greetings from everything else. Everything else is looked up in the documents.
 - **transform** turns a follow-up ("and in Berlin?") into a question that can be searched.
-- **retrieve** searches by meaning and by keywords, and merges both rankings.
+- **retrieve** searches one workspace by meaning and by keywords, in one database query.
 - **rerank** and **grade** keep only the passages that help. Nothing left: one more search, then
   "I don't know".
 - **generate** answers from those passages only, with a citation and quote for each.
 - **guard_output** removes secrets, images and links, and checks every number against the passages.
 
 There is no web search and no answer from the model's general knowledge.
+
+## Where the documents live
+
+In MovinDesk's own database and bucket. The website creates a source and stores its file;
+`POST /ingest` reads it, splits it, embeds the passages that changed, and swaps them in within one
+transaction. Every search takes a `Scope` (a workspace, and groups inside it), and there is no
+search without one.
+
+The service signs in as `rag_service`, which can use the `chunks` and `sources` tables and nothing
+else. The website owns the tables and their migrations (`packages/db`).
 
 ## Folders
 
@@ -34,11 +44,12 @@ There is no web search and no answer from the model's general knowledge.
 | `app/api`        | The HTTP API                                                                      |
 | `app/graph`      | The steps above, and how they connect                                             |
 | `app/ingestion`  | Reading files (PDF, Word, HTML, CSV, Markdown, text, pictures) and splitting them |
-| `app/retrieval`  | Search, ranking and filters                                                       |
+| `app/store`      | The database, the bucket, and whose documents may be searched                     |
+| `app/retrieval`  | The search step and the ranking                                                   |
 | `app/generation` | Model calls, citations and streaming                                              |
 | `app/guardrails` | Checks on questions, documents and answers                                        |
-| `app/auth`       | Users, tenants and what each may find                                             |
-| `app/providers`  | Gemini, its errors, and the vector store                                          |
+| `app/auth`       | Who is asking, and what they may do                                               |
+| `app/providers`  | Gemini, and what its errors mean                                                  |
 | `app/tools`      | Read-only SQL, parked for version 2                                               |
 | `prompts`        | Every prompt, one file per version                                                |
 | `evals`          | The question sets and the quality checks                                          |
@@ -54,7 +65,7 @@ You need Python 3.11+, [uv](https://docs.astral.sh/uv/) and a free
 ```bash
 cd rag
 uv sync
-cp .env.example .env          # then put your GEMINI_API_KEY in .env
+cp .env.example .env          # then fill it in
 uv run uvicorn app.api.main:app --port 8000
 ```
 
@@ -64,6 +75,7 @@ Then open <http://localhost:8000/docs>. All settings are in [`app/config.py`](ap
 
 ```bash
 uv run pytest                      # offline, on fake models: free
+uv run pytest --db                 # the store on the development database, too
 uv run ruff check .
 uv run python -m evals.run --free  # keyword search only, no model
 uv run python -m evals.attacks     # the injection rules

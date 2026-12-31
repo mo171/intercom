@@ -131,6 +131,7 @@ Errors map to HTTP statuses in `ERROR_STATUS` (`packages/shared/src/contract.ts`
 - **Migrations** run against the Neon `development` branch first, then `production`.
 - **Server-side only.** The browser never talks to the database.
 - **Tenant isolation, with no row-level security:** every data-access function that reads or writes workspace data takes `workspaceId` as a required argument and filters on it. `workspaceId` only ever comes from the procedure context (the session or visitor token), never from client input. Vector search filters by `workspaceId` before ranking.
+- **The RAG's database user.** `rag/` signs in as `rag_service`, which may read and replace `chunks`, read `sources`, and update only the indexing columns of `sources`. The migration `rag_service` creates it without a password, so a new branch needs `ALTER ROLE rag_service LOGIN PASSWORD '...'` once. That migration also adds the generated full-text column `chunks.search` and its index, which the Prisma contract can't describe. When a table changes, `cd rag && uv run pytest --db` checks that the RAG still works with it.
 - **Verify at implementation:** the recommended way to connect Prisma 8 to Neon from Vercel (serverless) and from Neon Functions.
 
 ---
