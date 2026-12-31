@@ -5,16 +5,20 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Button } from "@/components/ui/button";
 import { routes } from "@/lib/routes";
+import { cn } from "@/lib/utils";
 import { dashboard, signInLabel, signUpLabel } from "./content";
 
 export function AccountButton({
   className,
   style,
   onNavigate,
+  onLight = false,
 }: {
   className?: string;
   style?: CSSProperties;
   onNavigate?: () => void;
+  /** On a white surface, where the white glow button would disappear. */
+  onLight?: boolean;
 }) {
   const { isAuthenticated, isLoading } = useKindeBrowserClient();
   if (isLoading) return null;
@@ -49,7 +53,13 @@ export function AccountButton({
       <Button
         variant="glow"
         size="pill"
-        className={className}
+        // The white glow only works on the first screen's dark video.
+        className={cn(
+          className,
+          "group-data-past/header:bg-primary group-data-past/header:text-primary-foreground group-data-past/header:shadow-soft",
+          onLight &&
+            "bg-black text-white shadow-soft hover:bg-black/85 hover:shadow-soft",
+        )}
         style={style}
         nativeButton={false}
         render={<Link href={routes.signUp} onClick={onNavigate} />}

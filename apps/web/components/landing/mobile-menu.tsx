@@ -15,7 +15,7 @@ import { navLinks } from "./content";
 const bar =
   "absolute left-0 h-[1.5px] w-full rounded-full bg-current transition-transform duration-300 ease-out-expo";
 
-export function MobileMenu() {
+export function MobileMenu({ currentHref }: { currentHref?: string }) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -69,13 +69,14 @@ export function MobileMenu() {
               style={{ animationDelay: `${0.06 + i * 0.05}s` }}
               nativeButton={false}
               render={<Link href={link.href} onClick={() => setOpen(false)} />}
-              aria-current={link.href === "/" ? "page" : undefined}
+              aria-current={link.href === currentHref ? "page" : undefined}
             >
               {link.label}
             </Button>
           ))}
         </nav>
         <AccountButton
+          onLight
           className="mt-3 w-full animate-link-in text-base motion-reduce:animate-none"
           style={{ animationDelay: `${0.06 + navLinks.length * 0.05}s` }}
           onNavigate={() => setOpen(false)}
