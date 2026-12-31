@@ -229,6 +229,7 @@ model Source {
   @@index([workspaceId, createdAt])
   @@index([workspaceId, name], where: "(kind = 'file')", unique: true, name: "sources_one_file_per_name")
   @@map("sources")
+  @@rls
 }
 
 model Chunk {
@@ -258,6 +259,7 @@ model Chunk {
   // The migration `rag_service` adds what a contract can't describe: the generated
   // `search` column (full-text) and its index.
   @@map("chunks")
+  @@rls
 }
 
 enum AgentTurnOutcome {
@@ -392,4 +394,26 @@ model KindeWebhookDelivery {
   receivedAt DateTime @default(now()) @map("received_at")
 
   @@map("kinde_webhook_deliveries")
+}
+
+// The RAG service's own user (the migration `rag_service` creates it).
+namespace unbound {
+  role rag_service {}
+}
+
+// Row rules for the RAG's user: it sees one workspace at a time, the one its transaction
+// names. Without a name it sees nothing. They don't apply to the website, which owns the
+// tables; there, every data-access function filters by workspace.
+policy_all rag_service_sources {
+  target    = Source
+  roles     = [rag_service]
+  using     = "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)"
+  withCheck = "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)"
+}
+
+policy_all rag_service_chunks {
+  target    = Chunk
+  roles     = [rag_service]
+  using     = "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)"
+  withCheck = "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)"
 }

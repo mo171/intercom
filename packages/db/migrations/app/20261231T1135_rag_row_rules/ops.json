@@ -1,0 +1,166 @@
+[
+  {
+    "id": "rowLevelSecurity.public.chunks",
+    "label": "Enable row-level security on \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"chunks\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "chunks"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"chunks\"",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"chunks\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "chunks"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rowLevelSecurity.public.sources",
+    "label": "Enable row-level security on \"sources\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rowLevelSecurity",
+        "name": "sources"
+      }
+    },
+    "precheck": [
+      {
+        "description": "check RLS is not already enabled on \"sources\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND NOT (\"c\".\"relrowsecurity\"))) AS \"result\"",
+        "params": [
+          "public",
+          "sources"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "enable row-level security on \"sources\"",
+        "sql": "ALTER TABLE \"public\".\"sources\" ENABLE ROW LEVEL SECURITY"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify row-level security is enabled on \"sources\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"c\".\"relrowsecurity\")) AS \"result\"",
+        "params": [
+          "public",
+          "sources"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rlsPolicy.public.chunks.rag_service_chunks_4607ad4e",
+    "label": "Create RLS policy \"rag_service_chunks_4607ad4e\" on \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rlsPolicy",
+        "name": "rag_service_chunks_4607ad4e",
+        "table": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure RLS policy \"rag_service_chunks_4607ad4e\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_policies\" WHERE (\"schemaname\" = $1 AND \"tablename\" = $2 AND \"policyname\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "rag_service_chunks_4607ad4e"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create RLS policy \"rag_service_chunks_4607ad4e\"",
+        "sql": "CREATE POLICY \"rag_service_chunks_4607ad4e\" ON \"public\".\"chunks\" AS PERMISSIVE FOR ALL TO rag_service USING (workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)) WITH CHECK (workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify RLS policy \"rag_service_chunks_4607ad4e\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_policies\" WHERE (\"schemaname\" = $1 AND \"tablename\" = $2 AND \"policyname\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "rag_service_chunks_4607ad4e"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "rlsPolicy.public.sources.rag_service_sources_4607ad4e",
+    "label": "Create RLS policy \"rag_service_sources_4607ad4e\" on \"sources\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "rlsPolicy",
+        "name": "rag_service_sources_4607ad4e",
+        "table": "sources"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure RLS policy \"rag_service_sources_4607ad4e\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_policies\" WHERE (\"schemaname\" = $1 AND \"tablename\" = $2 AND \"policyname\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "rag_service_sources_4607ad4e"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "create RLS policy \"rag_service_sources_4607ad4e\"",
+        "sql": "CREATE POLICY \"rag_service_sources_4607ad4e\" ON \"public\".\"sources\" AS PERMISSIVE FOR ALL TO rag_service USING (workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)) WITH CHECK (workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify RLS policy \"rag_service_sources_4607ad4e\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_policies\" WHERE (\"schemaname\" = $1 AND \"tablename\" = $2 AND \"policyname\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "rag_service_sources_4607ad4e"
+        ]
+      }
+    ]
+  }
+]

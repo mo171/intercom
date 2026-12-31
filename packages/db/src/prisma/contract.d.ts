@@ -39,7 +39,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'ec9702e25c0b6189b5a04462ee5fd32f76e4a6fd0a9c1f9f1577b347b9aa0848'>;
+  StorageHashBase<'f319c9733f7d9cf01bc7b215586e6b3e12163fe3d05ccd1cca7cc249484b37bc'>;
 export type ExecutionHash =
   ExecutionHashBase<'935debda65339a8609a9393807079e7911aac2a22b58c522d97498f3de852661'>;
 export type ProfileHash =
@@ -611,6 +611,7 @@ export type FieldInputTypes = {
   };
 };
 export type StorageColumnTypes = {
+  readonly __unbound__: {};
   readonly public: {
     readonly agent_turns: {
       readonly chunk_ids: ReadonlyArray<CodecTypes['pg/uuid@1']['output']>;
@@ -789,6 +790,7 @@ export type StorageColumnTypes = {
   };
 };
 export type StorageColumnInputTypes = {
+  readonly __unbound__: {};
   readonly public: {
     readonly agent_turns: {
       readonly chunk_ids: ReadonlyArray<CodecTypes['pg/uuid@1']['input']>;
@@ -1231,6 +1233,11 @@ export type TypeMaps = TypeMapsType<
 type ContractBase = Omit<
   ContractType<{
     readonly namespaces: {
+      readonly __unbound__: {
+        readonly id: '__unbound__';
+        readonly kind: 'postgres-unbound-schema';
+        readonly entries: { readonly table: {} };
+      };
       readonly public: {
         readonly id: 'public';
         readonly kind: 'postgres-schema';

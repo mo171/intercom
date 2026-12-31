@@ -2488,8 +2488,65 @@
   },
   "storage": {
     "namespaces": {
+      "__unbound__": {
+        "entries": {
+          "role": {
+            "rag_service": {
+              "control": "external",
+              "kind": "role",
+              "name": "rag_service",
+              "namespaceId": "__unbound__"
+            }
+          },
+          "table": {}
+        },
+        "id": "__unbound__",
+        "kind": "postgres-unbound-schema"
+      },
       "public": {
         "entries": {
+          "policy": {
+            "rag_service_chunks": {
+              "kind": "policy",
+              "name": "rag_service_chunks_4607ad4e",
+              "namespaceId": "public",
+              "operation": "all",
+              "permissive": true,
+              "prefix": "rag_service_chunks",
+              "roles": [
+                "rag_service"
+              ],
+              "tableName": "chunks",
+              "using": "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)",
+              "withCheck": "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)"
+            },
+            "rag_service_sources": {
+              "kind": "policy",
+              "name": "rag_service_sources_4607ad4e",
+              "namespaceId": "public",
+              "operation": "all",
+              "permissive": true,
+              "prefix": "rag_service_sources",
+              "roles": [
+                "rag_service"
+              ],
+              "tableName": "sources",
+              "using": "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)",
+              "withCheck": "workspace_id = (SELECT nullif(current_setting('app.workspace_id', true), '')::uuid)"
+            }
+          },
+          "rls": {
+            "chunks": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "chunks"
+            },
+            "sources": {
+              "kind": "rls",
+              "namespaceId": "public",
+              "tableName": "sources"
+            }
+          },
           "table": {
             "agent_turns": {
               "checks": [
@@ -4420,7 +4477,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "ec9702e25c0b6189b5a04462ee5fd32f76e4a6fd0a9c1f9f1577b347b9aa0848"
+    "storageHash": "f319c9733f7d9cf01bc7b215586e6b3e12163fe3d05ccd1cca7cc249484b37bc"
   },
   "execution": {
     "executionHash": "935debda65339a8609a9393807079e7911aac2a22b58c522d97498f3de852661",
