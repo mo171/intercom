@@ -13,11 +13,20 @@ export type Stat = {
   label: string;
 };
 
+/** Ids of the sections the header links to. */
+export const sections = {
+  product: "product",
+  howItWorks: "how-it-works",
+  team: "team",
+  pricing: "pricing",
+  questions: "questions",
+} as const;
+
 export const navLinks: NavLink[] = [
   { label: "Home", href: "/" },
-  { label: "Product", href: "#product" },
-  { label: "How it works", href: "#how-it-works" },
-  { label: "Contact", href: "#contact" },
+  { label: "Product", href: `#${sections.product}` },
+  { label: "How it works", href: `#${sections.howItWorks}` },
+  { label: "Pricing", href: `#${sections.pricing}` },
 ];
 
 export const signInLabel = "Sign in";

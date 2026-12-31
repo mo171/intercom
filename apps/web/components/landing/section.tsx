@@ -1,0 +1,55 @@
+import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+/** One full-width section of the page below the first screen. */
+export function Section({
+  id,
+  headline,
+  subhead,
+  className,
+  children,
+}: {
+  id: string;
+  headline: string;
+  subhead?: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className={cn(
+        "mx-auto flex w-full max-w-6xl scroll-mt-10 flex-col gap-10 px-[clamp(16px,4vw,32px)] py-12 md:scroll-mt-6 md:gap-12 md:py-18 lg:py-20",
+        className,
+      )}
+    >
+      <div className="flex max-w-2xl flex-col gap-4">
+        <SectionHeadline id={`${id}-title`}>{headline}</SectionHeadline>
+        {subhead ? (
+          <p className="max-w-[56ch] text-base/relaxed text-pretty text-muted-foreground md:text-lg/relaxed">
+            {subhead}
+          </p>
+        ) : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function SectionHeadline({
+  id,
+  children,
+}: {
+  id: string;
+  children: ReactNode;
+}) {
+  return (
+    <h2
+      id={id}
+      className="font-display text-[clamp(30px,5.4vw,56px)] leading-[1.06] tracking-[-0.04em] text-balance"
+    >
+      {children}
+    </h2>
+  );
+}

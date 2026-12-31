@@ -30,6 +30,7 @@
   --shadow-glow-strong:
     0 0 0 1px rgb(255 255 255 / 0.25), 0 0 28px rgb(255 255 255 / 0.45),
     0 0 60px rgb(255 255 255 / 0.2);
+  --shadow-window: 0 24px 60px -12px rgb(0 0 0 / 0.35);
   --shadow-sheet: 0 20px 60px rgb(0 0 0 / 0.45);
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
   --breakpoint-xs: 26.3125rem;
@@ -42,6 +43,7 @@
   --animate-menu-in: menu-in 0.38s var(--ease-out-expo) both;
   --animate-link-in: link-in 0.4s var(--ease-out-expo) both;
   --animate-caret-blink: caret-blink 1.25s ease-out infinite;
+  --animate-message: message-in 0.5s var(--ease-out-expo) both;
   /* Dashboard motion: short and quiet, for things that appear after the page loaded. */
   --animate-enter: enter 0.18s var(--ease-out-expo) both;
   --animate-fade-in: fade-in 0.2s ease-out both;
@@ -51,6 +53,13 @@
     from {
       opacity: 0;
       transform: translateY(4px);
+    }
+  }
+
+  @keyframes message-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
     }
   }
 
@@ -252,5 +261,11 @@
   }
   html {
     @apply font-sans;
+  }
+  /* The landing page links to its own sections. */
+  @media (prefers-reduced-motion: no-preference) {
+    html:has([data-smooth-scroll]) {
+      scroll-behavior: smooth;
+    }
   }
 }
