@@ -1,6 +1,6 @@
 # RAG plan
 
-How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 2 are done; the rest isn't built yet.
+How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 3 are done; the rest isn't built yet.
 
 Labels used below: **Checked** was run or read for this plan. **Target** is a goal we haven't measured.
 
@@ -359,21 +359,21 @@ Models, chunk size and thresholds are picked by these numbers. If the lighter Ge
 
 ## 13. Order of work
 
-| #   | Phase                  | Done when                                                                                                                |
-| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 0   | **Safety** (done)      | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                       |
-| 1   | **Clean up** (done)    | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass |
-| 2   | **Shared Neon** (done) | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone           |
-| 3   | **Tenancy and passes** | All five walls built, and tests fail to break them                                                                       |
-| 4   | **Behaviour**          | The flow in section 4, with handoffs and citations on or off                                                             |
-| 5   | **Files**              | Every version 1 type works, bad files fail with clear reasons                                                            |
-| 6   | **Quality and speed**  | Section 12 numbers reached, section 8 measured                                                                           |
-| 7   | **Docker**             | Both services run locally in Docker, then on Cloud Run                                                                   |
-| 8   | **Website joins**      | Live chat, uploads, drafts and suggested questions run through the RAG                                                   |
-| 9   | **Website look**       | Citations switch, chat bubble, uploads, inbox, landing page, docs                                                        |
-| 10  | **Launch check**       | Full manual checklist, cache, alerts, backup model                                                                       |
+| #   | Phase                         | Done when                                                                                                                |
+| --- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 0   | **Safety** (done)             | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                       |
+| 1   | **Clean up** (done)           | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass |
+| 2   | **Shared Neon** (done)        | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone           |
+| 3   | **Tenancy and passes** (done) | The website signs 60-second passes, Neon enforces row rules, and the tests fail to get past the walls                    |
+| 4   | **Behaviour**                 | The flow in section 4, with handoffs and citations on or off                                                             |
+| 5   | **Files**                     | Every version 1 type works, bad files fail with clear reasons                                                            |
+| 6   | **Quality and speed**         | Section 12 numbers reached, section 8 measured                                                                           |
+| 7   | **Docker**                    | Both services run locally in Docker, then on Cloud Run                                                                   |
+| 8   | **Website joins**             | Live chat, uploads, drafts and suggested questions run through the RAG                                                   |
+| 9   | **Website look**              | Citations switch, chat bubble, uploads, inbox, landing page, docs                                                        |
+| 10  | **Launch check**              | Full manual checklist, cache, alerts, backup model                                                                       |
 
-The old sign-in stays until its replacement works in phase 3. Every commit leaves a working RAG.
+Every commit leaves a working RAG.
 
 Phases 0 to 7 don't change the running website, apart from added database columns. Each phase ends with a check and a commit you approve.
 

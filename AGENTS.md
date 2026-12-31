@@ -44,6 +44,8 @@ apps/functions/    Neon Function `jobs`: ingest, suggested questions, auto-close
 packages/shared/   oRPC contract, Zod schemas, real-time event types, shared constants
 packages/db/       Prisma 8 schema, migrations, client, workspace-scoped data access
 packages/kinde/    v2: Kinde Management API client, billing state, usage reporting and reconciliation
+packages/rag/      Signs the passes that `rag/` requires
+rag/               The answering service: Python, FastAPI, LangGraph (see rag/README.md)
 docs/              PRD.md, TECH-STACK.md
 ```
 

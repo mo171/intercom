@@ -37,6 +37,16 @@ search without one.
 The service signs in as `rag_service`, which can use the `chunks` and `sources` tables and nothing
 else. The website owns the tables and their migrations (`packages/db`).
 
+## Who may call it
+
+Only MovinDesk's website. Every request carries a pass that the website signs for it
+(`packages/rag`): one workspace, one purpose, valid for 60 seconds. This service holds only the
+public key, so it can check a pass but never make one. The workspace comes from the pass and from
+nowhere else.
+
+The database keeps the workspaces apart a second time: `rag_service` only sees the rows of the
+workspace that the current transaction names.
+
 ## Folders
 
 | Folder           | What's in it                                                                      |
@@ -48,7 +58,7 @@ else. The website owns the tables and their migrations (`packages/db`).
 | `app/retrieval`  | The search step and the ranking                                                   |
 | `app/generation` | Model calls, citations and streaming                                              |
 | `app/guardrails` | Checks on questions, documents and answers                                        |
-| `app/auth`       | Who is asking, and what they may do                                               |
+| `app/auth` | Checking passes |
 | `app/providers`  | Gemini, and what its errors mean                                                  |
 | `app/tools`      | Read-only SQL, parked for version 2                                               |
 | `prompts`        | Every prompt, one file per version                                                |
@@ -69,7 +79,14 @@ cp .env.example .env          # then fill it in
 uv run uvicorn app.api.main:app --port 8000
 ```
 
-Then open <http://localhost:8000/docs>. All settings are in [`app/config.py`](app/config.py).
+All settings are in [`app/config.py`](app/config.py). To call it yourself, make a pass first. It
+needs `RAG_SIGNING_KEY` in `apps/web/.env.local`:
+
+```bash
+PASS=$(uv run python scripts/dev_pass.py pass <workspace id>)
+curl localhost:8000/chat -H "Authorization: Bearer $PASS" \
+  -H "Content-Type: application/json" -d '{"message": "Can I return a lamp?"}'
+```
 
 ## Check it
 

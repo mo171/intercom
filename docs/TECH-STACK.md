@@ -33,7 +33,7 @@
 | Package manager and repo           | pnpm workspaces (no Turborepo)                                                                                   |
 | Linting and formatting             | ESLint (flat config) + Prettier                                                                                  |
 
-**Explicitly not used:** Neon Data API, row-level security, server actions, Drizzle, Biome, Turborepo, LangChain (except in `rag/`, where LangChain and LangGraph are the core), Vercel or Neon WebSockets, client-side database access.
+**Explicitly not used:** Neon Data API, row-level security (except for the RAG's database user), server actions, Drizzle, Biome, Turborepo, LangChain (except in `rag/`, where LangChain and LangGraph are the core), Vercel or Neon WebSockets, client-side database access.
 
 ---
 
@@ -131,7 +131,8 @@ Errors map to HTTP statuses in `ERROR_STATUS` (`packages/shared/src/contract.ts`
 - **Migrations** run against the Neon `development` branch first, then `production`.
 - **Server-side only.** The browser never talks to the database.
 - **Tenant isolation, with no row-level security:** every data-access function that reads or writes workspace data takes `workspaceId` as a required argument and filters on it. `workspaceId` only ever comes from the procedure context (the session or visitor token), never from client input. Vector search filters by `workspaceId` before ranking.
-- **The RAG's database user.** `rag/` signs in as `rag_service`, which may read and replace `chunks`, read `sources`, and update only the indexing columns of `sources`. The migration `rag_service` creates it without a password, so a new branch needs `ALTER ROLE rag_service LOGIN PASSWORD '...'` once. That migration also adds the generated full-text column `chunks.search` and its index, which the Prisma contract can't describe. When a table changes, `cd rag && uv run pytest --db` checks that the RAG still works with it.
+- **The RAG's database user.** `rag/` signs in as `rag_service`, which may read and replace `chunks`, read `sources`, and update only the indexing columns of `sources`. The migration `rag_service` creates it without a password, so a new branch needs `ALTER ROLE rag_service LOGIN PASSWORD '...'` once. That migration also adds the generated full-text column `chunks.search` and its index, which the Prisma contract can't describe. Row rules (`@@rls` and `policy_all` in the contract) apply to this user only: it sees the one workspace its transaction names with `set_config('app.workspace_id', ..., true)`, and nothing without it. The website owns the tables, so they don't affect it. `prisma db verify` (8.0.0-rc) wrongly reports these two policies as "extra" for the `pgvector` space; `db migrate` is not affected. When a table changes, `cd rag && uv run pytest --db` checks that the RAG still works with it.
+- **Passes for the RAG.** Every call to `rag/` carries a pass from `signRagPass` (`packages/rag`): an EdDSA (Ed25519) JWT with the workspace, a purpose (`answer`, `suggest` or `ingest`), groups and a request id, valid for 60 seconds. `RAG_SIGNING_KEY` (`<id>:<private>:<public>`) lives with the website only. The RAG holds `RAG_PUBLIC_KEYS` (`<id>:<public>`, comma-separated), so it can check passes and never make one. To change keys: add the new public key to the RAG, switch the website, then remove the old one.
 - **Verify at implementation:** the recommended way to connect Prisma 8 to Neon from Vercel (serverless) and from Neon Functions.
 
 ---
