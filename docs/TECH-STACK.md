@@ -33,7 +33,7 @@
 | Package manager and repo           | pnpm workspaces (no Turborepo)                                                                                   |
 | Linting and formatting             | ESLint (flat config) + Prettier                                                                                  |
 
-**Explicitly not used:** Neon Data API, row-level security, server actions, Drizzle, Biome, Turborepo, LangChain, Vercel or Neon WebSockets, client-side database access.
+**Explicitly not used:** Neon Data API, row-level security, server actions, Drizzle, Biome, Turborepo, LangChain (except in `rag/`, where LangChain and LangGraph are the core), Vercel or Neon WebSockets, client-side database access.
 
 ---
 
