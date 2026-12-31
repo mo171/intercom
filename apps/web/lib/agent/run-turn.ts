@@ -16,43 +16,26 @@ import {
   type HandoffReasonValue,
   type MessageClassificationValue,
   type MessageRecord,
-  type RetrievedChunk,
 } from "@movindesk/db";
+import { streamAnswer, type RagAnswerDone } from "@movindesk/rag";
 import {
   AGENT_HISTORY_MESSAGES,
-  AGENT_MODELS,
   defaultAgentName,
+  type StoredCitations,
 } from "@movindesk/shared";
-import {
-  stepCountIs,
-  streamText,
-  tool,
-  type LanguageModelUsage,
-  type ToolSet,
-} from "ai";
-import { z } from "zod";
 import { toMessages } from "@/lib/orpc/handlers/conversation-mappers";
 import { publishSavedChange } from "@/lib/orpc/handlers/realtime";
 import { publishConversationEvent } from "@/lib/realtime/publish";
-import { checkAiReplyAllowance, reportAiReplyUsageSafely } from "./ai-replies";
-import { classifyMessage } from "./classify";
-import { languageModel, reasoningOptions, type AgentModelSpec } from "./models";
 import {
-  answerPrompt,
-  answerSystem,
-  CANNOT_ANSWER_DESCRIPTION,
-  offTopicSystem,
-  shortReplyPrompt,
-  smallTalkSystem,
-  type Persona,
-} from "./prompts";
-import { retrieveKnowledge } from "./retrieve";
-import { assertNormalFinish, nonEmptyReply } from "./stream-checks";
+  checkAiReplyAllowance,
+  reportAiReplyUsageSafely,
+  type AiReplyAllowance,
+} from "./ai-replies";
+import { joinUnanswered, toRagHistory } from "./rag-history";
 import { ChunkPublisher } from "./stream-publisher";
 
-const FIRST_OUTPUT_TIMEOUT_MS = 20_000;
-const ANSWER_TIMEOUT_MS = 60_000;
-const SHORT_REPLY_TIMEOUT_MS = 20_000;
+const FIRST_EVENT_TIMEOUT_MS = 45_000;
+const TURN_TIMEOUT_MS = 90_000;
 const TURN_CHECK_INTERVAL_MS = 300;
 
 export type AgentTurnRequest = {
@@ -61,32 +44,16 @@ export type AgentTurnRequest = {
   visitorMessageId: string;
 };
 
+type Persona = { agentName: string; workspaceName: string };
+
 type TurnLog = {
   classification: MessageClassificationValue;
   outcome: AgentTurnOutcomeValue;
   handoffReason: HandoffReasonValue | null;
   replyMessageId: string | null;
-  retrieved: RetrievedChunk[];
-  /** The chunks the answer model was given, when it answered. */
-  context: RetrievedChunk[];
-  model: string | null;
-  tokensIn: number;
-  tokensOut: number;
+  /** What the RAG said about this message, once it finished. */
+  result: RagAnswerDone | null;
   errors: string[];
-};
-
-type ReplyKind = "answered" | "small_talk" | "declined";
-
-type StreamedReply =
-  | { kind: "text"; text: string }
-  | { kind: "cannot_answer" }
-  | { kind: "obsolete" };
-
-const answerTools: ToolSet = {
-  cannot_answer: tool({
-    description: CANNOT_ANSWER_DESCRIPTION,
-    inputSchema: z.object({ reason: z.string() }),
-  }),
 };
 
 function errorText(error: unknown): string {
@@ -99,11 +66,7 @@ class AgentTurn {
     outcome: "failed",
     handoffReason: null,
     replyMessageId: null,
-    retrieved: [],
-    context: [],
-    model: null,
-    tokensIn: 0,
-    tokensOut: 0,
+    result: null,
     errors: [],
   };
   private publisher: ChunkPublisher | null = null;
@@ -128,12 +91,8 @@ class AgentTurn {
     readonly message: string,
     readonly history: readonly MessageRecord[],
     readonly agentEnabled: boolean,
+    readonly showCitations: boolean,
   ) {}
-
-  addUsage(usage: { inputTokens?: number; outputTokens?: number }): void {
-    this.log.tokensIn += usage.inputTokens ?? 0;
-    this.log.tokensOut += usage.outputTokens ?? 0;
-  }
 
   isCurrent(): Promise<boolean> {
     const { workspaceId, conversationId, visitorMessageId } = this.request;
@@ -166,47 +125,26 @@ class AgentTurn {
     });
   }
 
-  async reply(
-    kind: ReplyKind,
-    spec: AgentModelSpec,
-    system: string,
-    prompt: string,
+  /** Saves a finished reply, unless something newer happened meanwhile. */
+  private async reply(
+    kind: "answered" | "small_talk" | "declined",
+    publisher: ChunkPublisher,
+    done: RagAnswerDone,
   ): Promise<void> {
     const { workspaceId, conversationId, visitorMessageId } = this.request;
-    const publisher = new ChunkPublisher(conversationId);
-    this.publisher = publisher;
-    this.log.model = spec.id;
-    const streamed = await this.stream(publisher, {
-      spec,
-      system,
-      prompt,
-      tools: kind === "answered" ? answerTools : {},
-      timeoutMs:
-        kind === "answered" ? ANSWER_TIMEOUT_MS : SHORT_REPLY_TIMEOUT_MS,
-    });
-
-    switch (streamed.kind) {
-      case "obsolete":
-        await publisher.abandon();
-        this.log.outcome = "discarded";
-        return;
-      case "cannot_answer":
-        await this.handoff("low_confidence");
-        return;
-      case "text":
-        break;
-      default: {
-        const unhandled: never = streamed;
-        throw new Error(`Unhandled reply: ${String(unhandled)}`);
-      }
-    }
-
     await publisher.drain();
     const messageIds = await applyAgentOutcome(
       workspaceId,
       conversationId,
       visitorMessageId,
-      { kind: "reply", messageId: publisher.messageId, body: streamed.text },
+      {
+        kind: "reply",
+        messageId: publisher.messageId,
+        body: done.text,
+        ...(done.citations.length > 0
+          ? { citations: storedCitations(done, this.showCitations) }
+          : {}),
+      },
     );
     if (messageIds) {
       this.log.outcome = kind;
@@ -224,23 +162,15 @@ class AgentTurn {
   }
 
   /**
-   * Streams one model reply to the room while re-checking every 300 ms that
-   * the turn is still current; when it isn't, the model call is aborted. The
-   * call is also aborted when the model produces nothing within 20 s, or runs
-   * past `timeoutMs` overall.
+   * Lets the RAG react to the message and streams its reply to the room, while
+   * re-checking every 300 ms that the turn is still current. When it isn't, the
+   * request is aborted, and the RAG stops its model calls. `done` has the last
+   * word: a reply that failed a check halfway is taken back and handed off.
    */
-  private async stream(
-    publisher: ChunkPublisher,
-    input: {
-      spec: AgentModelSpec;
-      system: string;
-      prompt: string;
-      tools: ToolSet;
-      timeoutMs: number;
-    },
-  ): Promise<StreamedReply> {
-    if (!(await this.isCurrent())) return { kind: "obsolete" };
-    this.mark("streaming");
+  async run(canAnswer: boolean): Promise<void> {
+    const { workspaceId, conversationId, visitorMessageId } = this.request;
+    const publisher = new ChunkPublisher(conversationId);
+    this.publisher = publisher;
 
     const controller = new AbortController();
     let obsolete = false;
@@ -250,16 +180,13 @@ class AgentTurn {
       timeoutError ??= new Error(message);
       controller.abort();
     };
-    const firstOutputTimer = setTimeout(
-      () =>
-        timeOut(
-          `The model produced nothing within ${FIRST_OUTPUT_TIMEOUT_MS / 1000} s`,
-        ),
-      FIRST_OUTPUT_TIMEOUT_MS,
+    const firstEventTimer = setTimeout(
+      () => timeOut(`No decision within ${FIRST_EVENT_TIMEOUT_MS / 1000} s`),
+      FIRST_EVENT_TIMEOUT_MS,
     );
     const overallTimer = setTimeout(
-      () => timeOut(`The reply took longer than ${input.timeoutMs / 1000} s`),
-      input.timeoutMs,
+      () => timeOut(`The turn took longer than ${TURN_TIMEOUT_MS / 1000} s`),
+      TURN_TIMEOUT_MS,
     );
     const watcher = (async () => {
       while (!finished) {
@@ -277,61 +204,59 @@ class AgentTurn {
       }
     })();
 
-    let text = "";
-    let cannotAnswer = false;
-    let usage: LanguageModelUsage | null = null;
+    const { message, history } = joinUnanswered(this.history, this.message);
+    let done: RagAnswerDone | null = null;
     try {
-      const result = streamText({
-        model: languageModel(input.spec),
-        system: input.system,
-        prompt: input.prompt,
-        tools: input.tools,
-        stopWhen: stepCountIs(1),
-        providerOptions: reasoningOptions(input.spec),
-        maxOutputTokens: 1500,
-        maxRetries: 1,
-        abortSignal: controller.signal,
-        onError: () => {},
-      });
-      for await (const part of result.fullStream) {
+      for await (const { event, data } of streamAnswer({
+        workspaceId,
+        requestId: visitorMessageId,
+        message,
+        history: toRagHistory(history),
+        agentName: this.persona.agentName,
+        businessName: this.persona.workspaceName,
+        canAnswer,
+        citations: this.showCitations,
+        signal: controller.signal,
+      })) {
         if (obsolete) break;
-        if (part.type === "text-delta") {
-          if (part.text !== "") clearTimeout(firstOutputTimer);
-          text += part.text;
-          publisher.push(part.text);
-        } else if (part.type === "tool-input-start") {
-          clearTimeout(firstOutputTimer);
-        } else if (
-          part.type === "tool-call" &&
-          part.toolName === "cannot_answer"
-        ) {
-          clearTimeout(firstOutputTimer);
-          cannotAnswer = true;
-        } else if (part.type === "finish") {
-          usage = part.totalUsage;
-          assertNormalFinish(part.finishReason, ["stop", "tool-calls"]);
-        } else if (part.type === "error") {
-          throw part.error;
-        } else if (part.type === "abort") {
-          if (!obsolete) {
-            throw timeoutError ?? new Error("The reply stream was aborted");
+        switch (event) {
+          case "decision":
+            clearTimeout(firstEventTimer);
+            this.mark("decided");
+            break;
+          case "text":
+            publisher.push(data.text);
+            break;
+          case "done":
+            done = data;
+            break;
+          default: {
+            const unhandled: never = event;
+            throw new Error(`Unhandled RAG event: ${String(unhandled)}`);
           }
-          break;
         }
       }
     } catch (error) {
       if (!obsolete) throw timeoutError ?? error;
     } finally {
       finished = true;
-      clearTimeout(firstOutputTimer);
+      clearTimeout(firstEventTimer);
       clearTimeout(overallTimer);
-      if (usage) this.addUsage(usage);
       await watcher;
     }
 
-    if (obsolete) return { kind: "obsolete" };
-    if (cannotAnswer) return { kind: "cannot_answer" };
-    return { kind: "text", text: nonEmptyReply(text) };
+    if (obsolete || !done) {
+      await publisher.abandon();
+      this.log.outcome = "discarded";
+      return;
+    }
+    this.log.result = done;
+    this.log.classification = done.kind;
+    if (done.outcome === "handoff") {
+      await this.handoff(done.reason ?? "low_confidence");
+      return;
+    }
+    await this.reply(done.outcome, publisher, done);
   }
 
   async finish(): Promise<void> {
@@ -341,6 +266,11 @@ class AgentTurn {
     const firstChunkAt = this.publisher?.firstChunkAt ?? null;
     const firstTokenMs =
       firstChunkAt === null ? null : firstChunkAt - this.startedAt;
+    const { result } = log;
+    const passages = (result?.passages ?? []).flatMap((passage) =>
+      passage.chunk_id ? [{ ...passage, chunkId: passage.chunk_id }] : [],
+    );
+    const quoted = new Set(result?.citations.map((c) => c.passage));
     try {
       await recordAgentTurn(workspaceId, {
         conversationId,
@@ -349,18 +279,28 @@ class AgentTurn {
         classification: log.classification,
         outcome: log.outcome,
         handoffReason: log.handoffReason,
-        chunkIds: log.retrieved.map((chunk) => chunk.id),
-        scores: log.retrieved.map((chunk) => chunk.score),
+        chunkIds: passages.map((passage) => passage.chunkId),
+        scores: passages.map((passage) => passage.relevance ?? 0),
         sourceIds:
           log.outcome === "answered"
-            ? [...new Set(log.context.map((chunk) => chunk.sourceId))]
+            ? [
+                ...new Set(
+                  passages.flatMap((passage) =>
+                    passage.source_id && quoted.has(passage.number)
+                      ? [passage.source_id]
+                      : [],
+                  ),
+                ),
+              ]
             : [],
-        classifierModel: AGENT_MODELS.classifier.id,
-        model: log.model,
-        tokensIn: log.tokensIn,
-        tokensOut: log.tokensOut,
+        classifierModel: result?.model ?? "none",
+        model: result?.model ?? null,
+        tokensIn: result?.usage.input_tokens ?? 0,
+        tokensOut: result?.usage.output_tokens ?? 0,
         latencyMs,
         firstTokenMs,
+        detail: result?.detail || null,
+        requestId: result?.request_id ?? null,
         error: log.errors.length > 0 ? log.errors.join("; ") : null,
       });
     } catch (error) {
@@ -379,20 +319,41 @@ class AgentTurn {
   }
 }
 
+/** The quotes of a reply, as they are saved with the message. */
+function storedCitations(done: RagAnswerDone, shown: boolean): StoredCitations {
+  return {
+    shown,
+    items: done.citations.flatMap((citation) => {
+      const passage = done.passages.find((p) => p.number === citation.passage);
+      return passage
+        ? [
+            {
+              number: citation.number,
+              source: passage.source,
+              section: passage.section,
+              page: passage.page,
+              quote: citation.quote,
+              sourceId: passage.source_id,
+              chunkId: passage.chunk_id,
+            },
+          ]
+        : [];
+    }),
+  };
+}
+
 /**
- * Answers from the knowledge base as one metered AI reply. The visitor message
- * is claimed in the usage ledger before the answer model is called, so a rerun
- * for the same message never counts twice; only a saved answer counts.
+ * Runs the turn as one metered AI reply. The visitor message is claimed in the
+ * usage ledger before any model is called, so a rerun for the same message never
+ * counts twice. Only a saved answer counts: small talk, a declined message or a
+ * handoff releases the claim.
  */
-async function answerAsAiReply(
-  turn: AgentTurn,
-  context: RetrievedChunk[],
-): Promise<void> {
+async function runAsAiReply(turn: AgentTurn): Promise<void> {
   const { workspaceId, conversationId, visitorMessageId } = turn.request;
   const claim = await claimAiReply(workspaceId, {
     conversationId,
     messageId: visitorMessageId,
-    model: AGENT_MODELS.answer.id,
+    model: "rag",
   });
   switch (claim.kind) {
     case "claimed":
@@ -409,15 +370,9 @@ async function answerAsAiReply(
   }
 
   const startedAt = performance.now();
-  const { tokensIn, tokensOut } = turn.log;
   let failure: string | null = null;
   try {
-    await turn.reply(
-      "answered",
-      AGENT_MODELS.answer,
-      answerSystem(turn.persona),
-      answerPrompt(turn.history, context, turn.message),
-    );
+    await turn.run(true);
     if (turn.log.outcome !== "answered") {
       failure = `The turn ended as ${turn.log.outcome}`;
     }
@@ -426,8 +381,8 @@ async function answerAsAiReply(
     throw error;
   } finally {
     const usage = {
-      tokensIn: turn.log.tokensIn - tokensIn,
-      tokensOut: turn.log.tokensOut - tokensOut,
+      tokensIn: turn.log.result?.usage.input_tokens ?? 0,
+      tokensOut: turn.log.result?.usage.output_tokens ?? 0,
       latencyMs: performance.now() - startedAt,
     };
     await finishAiReply(
@@ -440,71 +395,26 @@ async function answerAsAiReply(
       turn.log.errors.push(`AI reply ledger: ${errorText(error)}`);
     });
   }
-  await reportAiReplyUsageSafely(workspaceId);
+  if (failure === null) await reportAiReplyUsageSafely(workspaceId);
 }
 
-async function answerSupportQuestion(turn: AgentTurn): Promise<void> {
-  const previousQuestion =
-    turn.history.findLast((message) => message.author === "visitor")?.body ??
-    null;
-  const retrieval = await retrieveKnowledge(
-    turn.request.workspaceId,
-    turn.message,
-    previousQuestion,
-  );
-  turn.mark("retrieved");
-  if (retrieval.followUpScores) turn.note(retrieval.followUpScores);
-  turn.log.retrieved = retrieval.retrieved;
-  turn.log.tokensIn += retrieval.tokensIn;
-  if (retrieval.relevant.length === 0) {
-    await turn.handoff("no_relevant_knowledge");
-    return;
-  }
-  turn.log.context = retrieval.relevant;
-
-  const allowance = await checkAiReplyAllowance(turn.request.workspaceId);
-  if (allowance.kind === "denied") {
-    turn.note(`aiReplies=${allowance.reason}`);
-    await turn.handoff("ai_reply_limit");
-    return;
-  }
-  await answerAsAiReply(turn, retrieval.relevant);
-}
-
-async function respond(turn: AgentTurn, agentOn: boolean): Promise<void> {
-  if (!agentOn) {
+async function respond(
+  turn: AgentTurn,
+  allowanceCheck: Promise<AiReplyAllowance>,
+): Promise<void> {
+  if (!turn.agentEnabled) {
     await turn.handoff("agent_off");
     return;
   }
-  const { persona, history, message } = turn;
-  switch (turn.log.classification) {
-    case "human_request":
-      await turn.handoff("visitor_requested");
-      return;
-    case "off_topic":
-      await turn.reply(
-        "declined",
-        AGENT_MODELS.fast,
-        offTopicSystem(persona),
-        shortReplyPrompt(history, message),
-      );
-      return;
-    case "small_talk":
-      await turn.reply(
-        "small_talk",
-        AGENT_MODELS.fast,
-        smallTalkSystem(persona),
-        shortReplyPrompt(history, message),
-      );
-      return;
-    case "support_question":
-      await answerSupportQuestion(turn);
-      return;
-    default: {
-      const unhandled: never = turn.log.classification;
-      throw new Error(`Unhandled classification: ${String(unhandled)}`);
-    }
+  const allowance = await allowanceCheck;
+  turn.mark("allowance");
+  if (allowance.kind === "denied") {
+    // Small talk still gets a reply; a question hands off as `ai_reply_limit`.
+    turn.note(`aiReplies=${allowance.reason}`);
+    await turn.run(false);
+    return;
   }
+  await runAsAiReply(turn);
 }
 
 async function loadTurn(
@@ -547,6 +457,7 @@ async function loadTurn(
     visitorMessage.body,
     earlier,
     knowledge,
+    settings.showCitations,
   );
 }
 
@@ -596,12 +507,14 @@ async function handOffAfterLoadFailure(
       chunkIds: [],
       scores: [],
       sourceIds: [],
-      classifierModel: AGENT_MODELS.classifier.id,
+      classifierModel: "none",
       model: null,
       tokensIn: 0,
       tokensOut: 0,
       latencyMs: performance.now() - startedAt,
       firstTokenMs: null,
+      detail: null,
+      requestId: null,
       error: `load: ${error}`,
     });
   } catch (handoffError) {
@@ -618,13 +531,17 @@ async function handOffAfterLoadFailure(
 }
 
 /**
- * Runs the agent for one visitor message (PRD Flow B): classify, then decline,
- * chat, hand off, or answer from the knowledge base. Never throws; whatever
- * fails, the visitor isn't left without a reply or a handoff.
+ * Runs the agent for one visitor message (PRD Flow B). The RAG decides whether to
+ * decline, chat, hand off or answer; this keeps the state, the live stream and the
+ * usage count. Never throws; whatever fails, the visitor isn't left without a reply
+ * or a handoff.
  */
 export async function runAgentTurn(request: AgentTurnRequest): Promise<void> {
   const { workspaceId, conversationId, visitorMessageId } = request;
   const startedAt = performance.now();
+  // Asked while the conversation loads: the visitor is waiting.
+  const allowance = checkAiReplyAllowance(workspaceId);
+  allowance.catch(() => undefined); // awaited, and handled, in `respond`
   let turn: AgentTurn | null = null;
   try {
     turn = await loadTurn(startedAt, request);
@@ -645,34 +562,16 @@ export async function runAgentTurn(request: AgentTurnRequest): Promise<void> {
   turn.mark("loaded");
 
   try {
-    const classification = await classifyMessage(turn.history, turn.message);
-    turn.mark("classified");
-    turn.log.classification = classification.label;
-    turn.addUsage({
-      inputTokens: classification.tokensIn,
-      outputTokens: classification.tokensOut,
-    });
-    if (classification.error) turn.log.errors.push(classification.error);
-
-    const agentOn = turn.agentEnabled;
-    const classified = setMessageClassification(workspaceId, visitorMessageId, {
-      classification: classification.label,
-      declined: false,
-    }).then(
-      () => true,
-      (error: unknown) => {
-        turn?.log.errors.push(`classification write: ${errorText(error)}`);
-        return false;
-      },
-    );
-    await respond(turn, agentOn);
-    // Only a refusal that was actually saved marks the message declined.
-    if ((await classified) && turn.log.outcome === "declined") {
+    await respond(turn, allowance);
+    if (turn.log.outcome !== "discarded" && turn.log.result) {
+      const declined = turn.log.outcome === "declined";
       await setMessageClassification(workspaceId, visitorMessageId, {
-        classification: classification.label,
-        declined: true,
+        classification: turn.log.classification,
+        declined,
+      }).catch((error: unknown) => {
+        turn?.log.errors.push(`classification write: ${errorText(error)}`);
       });
-      await publishVisitorMessage(request);
+      if (declined) await publishVisitorMessage(request);
     }
   } catch (error) {
     turn.log.errors.push(errorText(error));

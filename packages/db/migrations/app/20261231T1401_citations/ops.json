@@ -1,0 +1,170 @@
+[
+  {
+    "id": "column.public.agent_turns.detail",
+    "label": "Add column \"detail\" to \"agent_turns\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "detail",
+        "table": "agent_turns"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"detail\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "agent_turns",
+          "detail"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"detail\"",
+        "sql": "ALTER TABLE \"public\".\"agent_turns\" ADD COLUMN \"detail\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"detail\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "agent_turns",
+          "detail"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.agent_turns.request_id",
+    "label": "Add column \"request_id\" to \"agent_turns\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "request_id",
+        "table": "agent_turns"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"request_id\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "agent_turns",
+          "request_id"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"request_id\"",
+        "sql": "ALTER TABLE \"public\".\"agent_turns\" ADD COLUMN \"request_id\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"request_id\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "agent_turns",
+          "request_id"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.messages.citations",
+    "label": "Add column \"citations\" to \"messages\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "citations",
+        "table": "messages"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"citations\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "messages",
+          "citations"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"citations\"",
+        "sql": "ALTER TABLE \"public\".\"messages\" ADD COLUMN \"citations\" jsonb"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"citations\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "messages",
+          "citations"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.workspaces.show_citations",
+    "label": "Add column \"show_citations\" to \"workspaces\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "show_citations",
+        "table": "workspaces"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"show_citations\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "workspaces",
+          "show_citations"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"show_citations\"",
+        "sql": "ALTER TABLE \"public\".\"workspaces\" ADD COLUMN \"show_citations\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"show_citations\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "workspaces",
+          "show_citations"
+        ]
+      }
+    ]
+  }
+]

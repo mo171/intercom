@@ -1,6 +1,5 @@
 import {
   DeleteObjectCommand,
-  GetObjectCommand,
   HeadObjectCommand,
   NoSuchKey,
   NotFound,
@@ -61,36 +60,4 @@ export async function deleteUpload(key: string): Promise<void> {
   await s3().send(
     new DeleteObjectCommand({ Bucket: uploadsBucket(), Key: key }),
   );
-}
-
-export type DownloadResult =
-  | { kind: "ok"; bytes: Uint8Array; etag: string | null }
-  | { kind: "missing" }
-  | { kind: "too_large"; size: number };
-
-export async function downloadUpload(
-  key: string,
-  maxBytes: number,
-): Promise<DownloadResult> {
-  let response;
-  try {
-    response = await s3().send(
-      new GetObjectCommand({ Bucket: uploadsBucket(), Key: key }),
-    );
-  } catch (error) {
-    if (isMissing(error)) return { kind: "missing" };
-    throw error;
-  }
-  const body = response.Body;
-  if (!body) return { kind: "missing" };
-  const size = response.ContentLength ?? 0;
-  if (size > maxBytes) {
-    if ("destroy" in body && typeof body.destroy === "function") body.destroy();
-    return { kind: "too_large", size };
-  }
-  const bytes = await body.transformToByteArray();
-  if (bytes.byteLength > maxBytes) {
-    return { kind: "too_large", size: bytes.byteLength };
-  }
-  return { kind: "ok", bytes, etag: response.ETag ?? null };
 }

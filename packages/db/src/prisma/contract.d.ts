@@ -39,7 +39,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'f319c9733f7d9cf01bc7b215586e6b3e12163fe3d05ccd1cca7cc249484b37bc'>;
+  StorageHashBase<'fc5bded428908e4d95c45710b73fe82df844683b96d5b7efc9f7eea78f52d35b'>;
 export type ExecutionHash =
   ExecutionHashBase<'935debda65339a8609a9393807079e7911aac2a22b58c522d97498f3de852661'>;
 export type ProfileHash =
@@ -262,6 +262,7 @@ export type FieldOutputTypes = {
       readonly classifierModel: CodecTypes['pg/text@1']['output'];
       readonly conversationId: CodecTypes['pg/uuid@1']['output'];
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly detail: CodecTypes['pg/text@1']['output'] | null;
       readonly error: CodecTypes['pg/text@1']['output'] | null;
       readonly firstTokenMs: CodecTypes['pg/int4@1']['output'] | null;
       readonly handoffReason:
@@ -277,6 +278,7 @@ export type FieldOutputTypes = {
       readonly model: CodecTypes['pg/text@1']['output'] | null;
       readonly outcome: 'answered' | 'small_talk' | 'declined' | 'handoff' | 'discarded' | 'failed';
       readonly replyMessageId: CodecTypes['pg/uuid@1']['output'] | null;
+      readonly requestId: CodecTypes['pg/text@1']['output'] | null;
       readonly scores: ReadonlyArray<CodecTypes['pg/float8@1']['output']>;
       readonly sourceIds: ReadonlyArray<CodecTypes['pg/uuid@1']['output']>;
       readonly tokensIn: CodecTypes['pg/int4@1']['output'];
@@ -362,6 +364,7 @@ export type FieldOutputTypes = {
     readonly Message: {
       readonly author: 'visitor' | 'agent' | 'member' | 'system';
       readonly body: CodecTypes['pg/text@1']['output'];
+      readonly citations: CodecTypes['pg/jsonb@1']['output'] | null;
       readonly classification:
         'support_question' | 'small_talk' | 'off_topic' | 'human_request' | null;
       readonly conversationId: CodecTypes['pg/uuid@1']['output'];
@@ -426,6 +429,7 @@ export type FieldOutputTypes = {
       readonly kindeOrgCode: CodecTypes['pg/text@1']['output'];
       readonly name: CodecTypes['pg/text@1']['output'];
       readonly position: 'bottom-left' | 'bottom-right';
+      readonly showCitations: CodecTypes['pg/bool@1']['output'];
       readonly snippetInstalledAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
       readonly suggestedQuestions: ReadonlyArray<CodecTypes['pg/text@1']['output']>;
       readonly updatedAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -440,6 +444,7 @@ export type FieldInputTypes = {
       readonly classifierModel: CodecTypes['pg/text@1']['input'];
       readonly conversationId: CodecTypes['pg/uuid@1']['input'];
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly detail: CodecTypes['pg/text@1']['input'] | null;
       readonly error: CodecTypes['pg/text@1']['input'] | null;
       readonly firstTokenMs: CodecTypes['pg/int4@1']['input'] | null;
       readonly handoffReason:
@@ -455,6 +460,7 @@ export type FieldInputTypes = {
       readonly model: CodecTypes['pg/text@1']['input'] | null;
       readonly outcome: 'answered' | 'small_talk' | 'declined' | 'handoff' | 'discarded' | 'failed';
       readonly replyMessageId: CodecTypes['pg/uuid@1']['input'] | null;
+      readonly requestId: CodecTypes['pg/text@1']['input'] | null;
       readonly scores: ReadonlyArray<CodecTypes['pg/float8@1']['input']>;
       readonly sourceIds: ReadonlyArray<CodecTypes['pg/uuid@1']['input']>;
       readonly tokensIn: CodecTypes['pg/int4@1']['input'];
@@ -540,6 +546,7 @@ export type FieldInputTypes = {
     readonly Message: {
       readonly author: 'visitor' | 'agent' | 'member' | 'system';
       readonly body: CodecTypes['pg/text@1']['input'];
+      readonly citations: CodecTypes['pg/jsonb@1']['input'] | null;
       readonly classification:
         'support_question' | 'small_talk' | 'off_topic' | 'human_request' | null;
       readonly conversationId: CodecTypes['pg/uuid@1']['input'];
@@ -604,6 +611,7 @@ export type FieldInputTypes = {
       readonly kindeOrgCode: CodecTypes['pg/text@1']['input'];
       readonly name: CodecTypes['pg/text@1']['input'];
       readonly position: 'bottom-left' | 'bottom-right';
+      readonly showCitations: CodecTypes['pg/bool@1']['input'];
       readonly snippetInstalledAt: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
       readonly suggestedQuestions: ReadonlyArray<CodecTypes['pg/text@1']['input']>;
       readonly updatedAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
@@ -619,6 +627,7 @@ export type StorageColumnTypes = {
       readonly classifier_model: CodecTypes['pg/text@1']['output'];
       readonly conversation_id: CodecTypes['pg/uuid@1']['output'];
       readonly created_at: CodecTypes['pg/timestamptz-temporal@1']['output'];
+      readonly detail: CodecTypes['pg/text@1']['output'] | null;
       readonly error: CodecTypes['pg/text@1']['output'] | null;
       readonly first_token_ms: CodecTypes['pg/int4@1']['output'] | null;
       readonly handoff_reason:
@@ -634,6 +643,7 @@ export type StorageColumnTypes = {
       readonly model: CodecTypes['pg/text@1']['output'] | null;
       readonly outcome: 'answered' | 'small_talk' | 'declined' | 'handoff' | 'discarded' | 'failed';
       readonly reply_message_id: CodecTypes['pg/uuid@1']['output'] | null;
+      readonly request_id: CodecTypes['pg/text@1']['output'] | null;
       readonly scores: ReadonlyArray<CodecTypes['pg/float8@1']['output']>;
       readonly source_ids: ReadonlyArray<CodecTypes['pg/uuid@1']['output']>;
       readonly tokens_in: CodecTypes['pg/int4@1']['output'];
@@ -719,6 +729,7 @@ export type StorageColumnTypes = {
     readonly messages: {
       readonly author: 'visitor' | 'agent' | 'member' | 'system';
       readonly body: CodecTypes['pg/text@1']['output'];
+      readonly citations: CodecTypes['pg/jsonb@1']['output'] | null;
       readonly classification:
         'support_question' | 'small_talk' | 'off_topic' | 'human_request' | null;
       readonly conversation_id: CodecTypes['pg/uuid@1']['output'];
@@ -783,6 +794,7 @@ export type StorageColumnTypes = {
       readonly kinde_org_code: CodecTypes['pg/text@1']['output'];
       readonly name: CodecTypes['pg/text@1']['output'];
       readonly position: 'bottom-left' | 'bottom-right';
+      readonly show_citations: CodecTypes['pg/bool@1']['output'];
       readonly snippet_installed_at: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
       readonly suggested_questions: ReadonlyArray<CodecTypes['pg/text@1']['output']>;
       readonly updated_at: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -798,6 +810,7 @@ export type StorageColumnInputTypes = {
       readonly classifier_model: CodecTypes['pg/text@1']['input'];
       readonly conversation_id: CodecTypes['pg/uuid@1']['input'];
       readonly created_at: CodecTypes['pg/timestamptz-temporal@1']['input'];
+      readonly detail: CodecTypes['pg/text@1']['input'] | null;
       readonly error: CodecTypes['pg/text@1']['input'] | null;
       readonly first_token_ms: CodecTypes['pg/int4@1']['input'] | null;
       readonly handoff_reason:
@@ -813,6 +826,7 @@ export type StorageColumnInputTypes = {
       readonly model: CodecTypes['pg/text@1']['input'] | null;
       readonly outcome: 'answered' | 'small_talk' | 'declined' | 'handoff' | 'discarded' | 'failed';
       readonly reply_message_id: CodecTypes['pg/uuid@1']['input'] | null;
+      readonly request_id: CodecTypes['pg/text@1']['input'] | null;
       readonly scores: ReadonlyArray<CodecTypes['pg/float8@1']['input']>;
       readonly source_ids: ReadonlyArray<CodecTypes['pg/uuid@1']['input']>;
       readonly tokens_in: CodecTypes['pg/int4@1']['input'];
@@ -898,6 +912,7 @@ export type StorageColumnInputTypes = {
     readonly messages: {
       readonly author: 'visitor' | 'agent' | 'member' | 'system';
       readonly body: CodecTypes['pg/text@1']['input'];
+      readonly citations: CodecTypes['pg/jsonb@1']['input'] | null;
       readonly classification:
         'support_question' | 'small_talk' | 'off_topic' | 'human_request' | null;
       readonly conversation_id: CodecTypes['pg/uuid@1']['input'];
@@ -962,6 +977,7 @@ export type StorageColumnInputTypes = {
       readonly kinde_org_code: CodecTypes['pg/text@1']['input'];
       readonly name: CodecTypes['pg/text@1']['input'];
       readonly position: 'bottom-left' | 'bottom-right';
+      readonly show_citations: CodecTypes['pg/bool@1']['input'];
       readonly snippet_installed_at: CodecTypes['pg/timestamptz-temporal@1']['input'] | null;
       readonly suggested_questions: ReadonlyArray<CodecTypes['pg/text@1']['input']>;
       readonly updated_at: CodecTypes['pg/timestamptz-temporal@1']['input'];
@@ -976,6 +992,7 @@ export namespace Models {
     classifierModel: CodecTypes['pg/text@1']['output'];
     conversationId: CodecTypes['pg/uuid@1']['output'];
     createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
+    detail: CodecTypes['pg/text@1']['output'] | null;
     error: CodecTypes['pg/text@1']['output'] | null;
     firstTokenMs: CodecTypes['pg/int4@1']['output'] | null;
     handoffReason:
@@ -991,6 +1008,7 @@ export namespace Models {
     model: CodecTypes['pg/text@1']['output'] | null;
     outcome: 'answered' | 'small_talk' | 'declined' | 'handoff' | 'discarded' | 'failed';
     replyMessageId: CodecTypes['pg/uuid@1']['output'] | null;
+    requestId: CodecTypes['pg/text@1']['output'] | null;
     scores: ReadonlyArray<CodecTypes['pg/float8@1']['output']>;
     sourceIds: ReadonlyArray<CodecTypes['pg/uuid@1']['output']>;
     tokensIn: CodecTypes['pg/int4@1']['output'];
@@ -1099,6 +1117,7 @@ export namespace Models {
   export type public_Message = {
     author: 'visitor' | 'agent' | 'member' | 'system';
     body: CodecTypes['pg/text@1']['output'];
+    citations: CodecTypes['pg/jsonb@1']['output'] | null;
     classification: 'support_question' | 'small_talk' | 'off_topic' | 'human_request' | null;
     conversationId: CodecTypes['pg/uuid@1']['output'];
     createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -1176,6 +1195,7 @@ export namespace Models {
     kindeOrgCode: CodecTypes['pg/text@1']['output'];
     name: CodecTypes['pg/text@1']['output'];
     position: 'bottom-left' | 'bottom-right';
+    showCitations: CodecTypes['pg/bool@1']['output'];
     snippetInstalledAt: CodecTypes['pg/timestamptz-temporal@1']['output'] | null;
     suggestedQuestions: ReadonlyArray<CodecTypes['pg/text@1']['output']>;
     updatedAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
@@ -1275,6 +1295,11 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
                 };
+                readonly detail: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
                 readonly error: {
                   readonly nativeType: 'text';
                   readonly codecId: 'pg/text@1';
@@ -1318,6 +1343,11 @@ type ContractBase = Omit<
                 readonly reply_message_id: {
                   readonly nativeType: 'uuid';
                   readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                };
+                readonly request_id: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
                   readonly nullable: true;
                 };
                 readonly scores: {
@@ -2021,6 +2051,11 @@ type ContractBase = Omit<
                     readonly value: DefaultLiteralValue<'pg/text@1', ''>;
                   };
                 };
+                readonly citations: {
+                  readonly nativeType: 'jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
+                };
                 readonly classification: {
                   readonly nativeType: 'text';
                   readonly codecId: 'pg/text@1';
@@ -2522,6 +2557,15 @@ type ContractBase = Omit<
                     readonly value: DefaultLiteralValue<'pg/text@1', 'bottom-right'>;
                   };
                 };
+                readonly show_citations: {
+                  readonly nativeType: 'bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
+                  };
+                };
                 readonly snippet_installed_at: {
                   readonly nativeType: 'timestamptz';
                   readonly codecId: 'pg/timestamptz-temporal@1';
@@ -2702,6 +2746,10 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-temporal@1';
                 };
               };
+              readonly detail: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly error: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -2737,6 +2785,10 @@ type ContractBase = Omit<
               readonly replyMessageId: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly requestId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly scores: {
                 readonly nullable: false;
@@ -2796,6 +2848,7 @@ type ContractBase = Omit<
                 readonly classifierModel: { readonly column: 'classifier_model' };
                 readonly conversationId: { readonly column: 'conversation_id' };
                 readonly createdAt: { readonly column: 'created_at' };
+                readonly detail: { readonly column: 'detail' };
                 readonly error: { readonly column: 'error' };
                 readonly firstTokenMs: { readonly column: 'first_token_ms' };
                 readonly handoffReason: { readonly column: 'handoff_reason' };
@@ -2805,6 +2858,7 @@ type ContractBase = Omit<
                 readonly model: { readonly column: 'model' };
                 readonly outcome: { readonly column: 'outcome' };
                 readonly replyMessageId: { readonly column: 'reply_message_id' };
+                readonly requestId: { readonly column: 'request_id' };
                 readonly scores: { readonly column: 'scores' };
                 readonly sourceIds: { readonly column: 'source_ids' };
                 readonly tokensIn: { readonly column: 'tokens_in' };
@@ -3397,6 +3451,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly citations: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
               readonly classification: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -3499,6 +3557,7 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly author: { readonly column: 'author' };
                 readonly body: { readonly column: 'body' };
+                readonly citations: { readonly column: 'citations' };
                 readonly classification: { readonly column: 'classification' };
                 readonly conversationId: { readonly column: 'conversation_id' };
                 readonly createdAt: { readonly column: 'created_at' };
@@ -3857,6 +3916,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly showCitations: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
               readonly snippetInstalledAt: {
                 readonly nullable: true;
                 readonly type: {
@@ -4006,6 +4069,7 @@ type ContractBase = Omit<
                 readonly kindeOrgCode: { readonly column: 'kinde_org_code' };
                 readonly name: { readonly column: 'name' };
                 readonly position: { readonly column: 'position' };
+                readonly showCitations: { readonly column: 'show_citations' };
                 readonly snippetInstalledAt: { readonly column: 'snippet_installed_at' };
                 readonly suggestedQuestions: { readonly column: 'suggested_questions' };
                 readonly updatedAt: { readonly column: 'updated_at' };

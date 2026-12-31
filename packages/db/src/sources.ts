@@ -19,6 +19,7 @@ export type SourceRecord = {
   chunkCount: number;
   storageKey: string | null;
   mimeType: string | null;
+  notes: string[];
   createdAt: string;
   updatedAt: string;
 };
@@ -35,11 +36,13 @@ const sourceFields = [
   "chunkCount",
   "storageKey",
   "mimeType",
+  "notes",
   "createdAt",
   "updatedAt",
 ] as const;
 
-type SourceRow = Omit<SourceRecord, "createdAt" | "updatedAt"> & {
+type SourceRow = Omit<SourceRecord, "createdAt" | "updatedAt" | "notes"> & {
+  notes: readonly string[];
   createdAt: { toString(): string };
   updatedAt: { toString(): string };
 };
@@ -55,6 +58,7 @@ function toSourceRecord(row: SourceRow): SourceRecord {
     chunkCount: row.chunkCount,
     storageKey: row.storageKey,
     mimeType: row.mimeType,
+    notes: [...row.notes],
     createdAt: row.createdAt.toString(),
     updatedAt: row.updatedAt.toString(),
   };
@@ -432,52 +436,6 @@ export type ChunkDraft = {
   tokenCount: number;
   embedding: number[];
 };
-
-/**
- * Swaps the source's chunks for the new ones and marks it ready, in one
- * transaction. `null` when a newer run claimed the source or it was deleted.
- */
-export async function completeSourceIngest(
-  workspaceId: string,
-  sourceId: string,
-  revision: number,
-  /** `size` is the stored file's real byte length; text sources omit it. */
-  input: { chunks: readonly ChunkDraft[]; etag: string | null; size?: number },
-): Promise<SourceRecord | null> {
-  const db = getDb();
-  return db.transaction(async (tx) => {
-    const plan = db.raw.sql`
-      UPDATE sources
-      SET status = 'ready',
-          error = NULL,
-          size = CASE WHEN ${input.size ?? -1}::int >= 0 THEN ${input.size ?? -1}::int ELSE size END,
-          chunk_count = ${input.chunks.length}::int,
-          ingested_etag = NULLIF(${input.etag ?? ""}, ''),
-          updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
-      WHERE id = ${sourceId}::uuid
-        AND workspace_id = ${workspaceId}::uuid
-        AND revision = ${revision}::int
-      RETURNING id`
-      .returnsRow({ id: "pg/uuid@1" })
-      .build();
-    const [updated] = await tx.query(plan);
-    if (!updated) return null;
-    await tx.orm.public.Chunk.where({ sourceId, workspaceId }).deleteAll();
-    if (input.chunks.length > 0) {
-      await tx.orm.public.Chunk.select("id").createAll(
-        input.chunks.map((chunk, position) => ({
-          workspaceId,
-          sourceId,
-          position,
-          content: chunk.content,
-          tokenCount: chunk.tokenCount,
-          embedding: chunk.embedding,
-        })),
-      );
-    }
-    return readSource(tx, workspaceId, sourceId);
-  });
-}
 
 /**
  * Records the run's readable failure reason (see `failSource` for what stays

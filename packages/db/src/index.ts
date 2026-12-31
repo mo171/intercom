@@ -26,6 +26,7 @@ export {
   type ConversationStateValue,
   type ConversationSummaryRecord,
   type HandoffReasonValue,
+  type JsonValue,
   type MessageClassificationValue,
   type MessageDraft,
   type MessageMemberRecord,
@@ -101,7 +102,6 @@ export {
 } from "./team";
 export {
   claimSourceIngest,
-  completeSourceIngest,
   createTextSource,
   deleteAbandonedUpload,
   deleteSource,
@@ -128,20 +128,16 @@ export {
   hasKnowledge,
   knowledgeFingerprint,
   listAgentTurns,
-  listKnowledgeSample,
   listReplySources,
   listSourceChunks,
   recordAgentTurn,
-  searchChunks,
   setSuggestedQuestions,
   type AgentTurnInput,
   type AgentTurnMatchRecord,
   type AgentTurnRecord,
   type AgentTurnOutcomeValue,
   type ChunkRecord,
-  type KnowledgeSampleChunk,
   type ReplySourceRecord,
-  type RetrievedChunk,
 } from "./knowledge";
 export {
   claimAiReply,

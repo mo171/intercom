@@ -20,8 +20,10 @@ import {
 } from "@movindesk/shared";
 import { after } from "next/server";
 import {
+  jobsRunLocally,
   requestSuggestedQuestions,
   requestTextIngest,
+  sendUploadedEvent,
 } from "@/lib/functions/client";
 import {
   publishSourceDeleted,
@@ -95,7 +97,9 @@ export const createUpload = manageKnowledge.knowledge.createUpload.handler(
       size: input.size,
       mimeType,
       storageKeyFor: (id) =>
-        sourceStorageKey(context.workspaceId, id, extension),
+        sourceStorageKey(context.workspaceId, id, extension, {
+          local: jobsRunLocally(),
+        }),
     });
     if (!source.storageKey) {
       throw new Error(`File source ${source.id} has no storage key`);
@@ -104,6 +108,20 @@ export const createUpload = manageKnowledge.knowledge.createUpload.handler(
     const mapped = toSource(source);
     await publishSourceUpdated(context.workspaceId, mapped);
     return { source: mapped, ...upload, replaced };
+  },
+);
+
+export const finishUpload = manageKnowledge.knowledge.finishUpload.handler(
+  async ({ context, input, errors }) => {
+    const source = await getSourceRecord(context.workspaceId, input.id);
+    if (!source || source.kind !== "file") {
+      throw errors.NOT_FOUND();
+    }
+    const { storageKey } = source;
+    if (storageKey && jobsRunLocally()) {
+      after(() => sendUploadedEvent(storageKey));
+    }
+    return { id: source.id };
   },
 );
 

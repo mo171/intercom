@@ -356,6 +356,13 @@
                   "kind": "scalar"
                 }
               },
+              "detail": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "error": {
                 "nullable": true,
                 "type": {
@@ -428,6 +435,13 @@
                 "nullable": true,
                 "type": {
                   "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "requestId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -520,6 +534,9 @@
                 "createdAt": {
                   "column": "created_at"
                 },
+                "detail": {
+                  "column": "detail"
+                },
                 "error": {
                   "column": "error"
                 },
@@ -546,6 +563,9 @@
                 },
                 "replyMessageId": {
                   "column": "reply_message_id"
+                },
+                "requestId": {
+                  "column": "request_id"
                 },
                 "scores": {
                   "column": "scores"
@@ -1499,6 +1519,13 @@
                   "kind": "scalar"
                 }
               },
+              "citations": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
               "classification": {
                 "nullable": true,
                 "type": {
@@ -1649,6 +1676,9 @@
                 },
                 "body": {
                   "column": "body"
+                },
+                "citations": {
+                  "column": "citations"
                 },
                 "classification": {
                   "column": "classification"
@@ -2252,6 +2282,13 @@
                   "plane": "domain"
                 }
               },
+              "showCitations": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
               "snippetInstalledAt": {
                 "nullable": true,
                 "type": {
@@ -2468,6 +2505,9 @@
                 "position": {
                   "column": "position"
                 },
+                "showCitations": {
+                  "column": "show_citations"
+                },
                 "snippetInstalledAt": {
                   "column": "snippet_installed_at"
                 },
@@ -2622,6 +2662,11 @@
                   "nativeType": "timestamptz",
                   "nullable": false
                 },
+                "detail": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
+                  "nullable": true
+                },
                 "error": {
                   "codecId": "pg/text@1",
                   "nativeType": "text",
@@ -2677,6 +2722,11 @@
                 "reply_message_id": {
                   "codecId": "pg/uuid@1",
                   "nativeType": "uuid",
+                  "nullable": true
+                },
+                "request_id": {
+                  "codecId": "pg/text@1",
+                  "nativeType": "text",
                   "nullable": true
                 },
                 "scores": {
@@ -3647,6 +3697,11 @@
                   "nativeType": "text",
                   "nullable": false
                 },
+                "citations": {
+                  "codecId": "pg/jsonb@1",
+                  "nativeType": "jsonb",
+                  "nullable": true
+                },
                 "classification": {
                   "codecId": "pg/text@1",
                   "nativeType": "text",
@@ -4316,6 +4371,15 @@
                     "plane": "storage"
                   }
                 },
+                "show_citations": {
+                  "codecId": "pg/bool@1",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nativeType": "bool",
+                  "nullable": false
+                },
                 "snippet_installed_at": {
                   "codecId": "pg/timestamptz-temporal@1",
                   "nativeType": "timestamptz",
@@ -4477,7 +4541,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "f319c9733f7d9cf01bc7b215586e6b3e12163fe3d05ccd1cca7cc249484b37bc"
+    "storageHash": "fc5bded428908e4d95c45710b73fe82df844683b96d5b7efc9f7eea78f52d35b"
   },
   "execution": {
     "executionHash": "935debda65339a8609a9393807079e7911aac2a22b58c522d97498f3de852661",

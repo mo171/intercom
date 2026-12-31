@@ -24,6 +24,7 @@ import {
   type WidgetStartInput,
   type WidgetThread,
 } from "@movindesk/shared";
+import { wakeRag } from "@movindesk/rag";
 import { after } from "next/server";
 import { runAgentTurn } from "@/lib/agent/run-turn";
 import { signRealtimeToken } from "@/lib/realtime/token";
@@ -156,6 +157,8 @@ export const start = base.widget.start.handler(
       });
       session = { token, visitorId: visitor.id };
     }
+    // The visitor may ask something soon.
+    after(wakeRag);
 
     // Local testing on a development host shouldn't tick the setup checklist.
     if (

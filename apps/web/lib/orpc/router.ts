@@ -128,6 +128,7 @@ export const router = base.router({
     get: knowledge.get,
     getSource: knowledge.getSource,
     createUpload: knowledge.createUpload,
+    finishUpload: knowledge.finishUpload,
     createText: knowledge.createText,
     updateText: knowledge.updateText,
     deleteSource: knowledge.deleteSource,

@@ -91,6 +91,34 @@ export const messageMemberSchema = z.object({
 });
 export type MessageMember = z.infer<typeof messageMemberSchema>;
 
+/** Where a sentence of an agent reply comes from. */
+export const citationSchema = z.object({
+  /** The [1] in the text. */
+  number: z.number().int(),
+  /** The source's name when the reply was written. */
+  source: z.string(),
+  section: z.string().nullable(),
+  /** Counted from 1. Only for files with pages. */
+  page: z.number().int().nullable(),
+  /** Copied from the source. Several quotes of one passage are on separate lines. */
+  quote: z.string(),
+});
+export type Citation = z.infer<typeof citationSchema>;
+
+/** A citation as stored and as members see it, with what it points at. */
+export const memberCitationSchema = citationSchema.extend({
+  sourceId: z.string().nullable(),
+  chunkId: z.string().nullable(),
+});
+export type MemberCitation = z.infer<typeof memberCitationSchema>;
+
+/** `messages.citations`: always saved, shown to the visitor only if `shown`. */
+export const storedCitationsSchema = z.object({
+  shown: z.boolean(),
+  items: z.array(memberCitationSchema),
+});
+export type StoredCitations = z.infer<typeof storedCitationsSchema>;
+
 const messageBase = {
   id: z.string(),
   conversationId: z.string(),
@@ -105,7 +133,13 @@ export const messageSchema = z.discriminatedUnion("author", [
     classification: messageClassificationSchema.nullable(),
     declined: z.boolean(),
   }),
-  z.object({ ...messageBase, author: z.literal("agent"), body: z.string() }),
+  z.object({
+    ...messageBase,
+    author: z.literal("agent"),
+    body: z.string(),
+    /** Empty unless the workspace shows citations to visitors. */
+    citations: z.array(citationSchema).default([]),
+  }),
   z.object({
     ...messageBase,
     author: z.literal("member"),
@@ -163,12 +197,12 @@ export type AgentTurnOutcome = z.infer<typeof agentTurnOutcomeSchema>;
 
 export const agentTurnMatchSchema = z.object({
   chunkId: z.string(),
-  /** Cosine similarity, 0 to 1. */
+  /** How much the passage helps, 0 to 1, as the agent rated it. */
   score: z.number(),
   /** `null` once a re-ingest or deletion replaced the chunk. */
   sourceId: z.string().nullable(),
   sourceName: z.string().nullable(),
-  /** Whether the chunk was part of the context the reply was answered from. */
+  /** Whether the reply quotes it. */
   used: z.boolean(),
 });
 export type AgentTurnMatch = z.infer<typeof agentTurnMatchSchema>;
@@ -177,7 +211,7 @@ export const agentTurnSummarySchema = z.object({
   classification: messageClassificationSchema,
   outcome: agentTurnOutcomeSchema,
   handoffReason: handoffReasonSchema.nullable(),
-  /** Every retrieved chunk, best first. Empty when the agent didn't search. */
+  /** The passages that could help, best first. Empty when none did. */
   matches: z.array(agentTurnMatchSchema),
   classifierModel: z.string(),
   model: z.string().nullable(),
@@ -185,6 +219,8 @@ export const agentTurnSummarySchema = z.object({
   tokensOut: z.number().int(),
   latencyMs: z.number().int(),
   firstTokenMs: z.number().int().nullable(),
+  /** Why it was handed off, such as "not covered: shipping to Nepal". */
+  detail: z.string().nullable(),
   error: z.string().nullable(),
   createdAt: z.string(),
 });
@@ -197,6 +233,13 @@ export const conversationDetailSchema = conversationSummarySchema.extend({
    * message id. Owner-only: the widget never receives it.
    */
   agentSources: z.record(z.string(), z.array(replySourceSchema)).optional(),
+  /**
+   * The quotes each agent reply rests on, keyed by message id. Members always
+   * see them, also when visitors don't.
+   */
+  agentCitations: z
+    .record(z.string(), z.array(memberCitationSchema))
+    .optional(),
   /**
    * How the agent handled each visitor message, keyed by the visitor
    * message's id. Owner-only: the widget never receives it.

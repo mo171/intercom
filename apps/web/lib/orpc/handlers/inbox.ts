@@ -17,8 +17,6 @@ import {
   ConversationConflictError,
   ConversationNotFoundError,
   nextState,
-  RETRIEVAL_CONTEXT_SIMILARITY,
-  RETRIEVAL_MIN_SIMILARITY,
   type AgentTurnSummary,
   type ConversationDetail,
   type ConversationState,
@@ -33,6 +31,7 @@ import {
   requirePermission,
 } from "../procedures";
 import {
+  memberCitations,
   toConversationDetail,
   toConversationSummary,
 } from "./conversation-mappers";
@@ -92,31 +91,41 @@ async function loadDetail(
     listReplySources(workspaceId, idsBy("agent")),
     listAgentTurns(workspaceId, idsBy("visitor")),
   ]);
+  const agentCitations = Object.fromEntries(
+    record.messages.flatMap((message) => {
+      const citations = memberCitations(message.citations);
+      return citations.length > 0 ? [[message.id, citations] as const] : [];
+    }),
+  );
+  const quoted = new Set(
+    Object.values(agentCitations).flatMap((citations) =>
+      citations.map((citation) => citation.chunkId),
+    ),
+  );
   return {
     ...toConversationDetail(record),
     agentSources: Object.fromEntries(sources),
+    agentCitations,
     agentTurns: Object.fromEntries(
-      [...turns].map(([messageId, turn]) => [messageId, toAgentTurn(turn)]),
+      [...turns].map(([messageId, turn]) => [
+        messageId,
+        toAgentTurn(turn, quoted),
+      ]),
     ),
   };
 }
 
-/**
- * The agent answers from every chunk at or above the context threshold once
- * the best one reaches the match threshold (`retrieveKnowledge`), and only an
- * answered turn used them.
- */
-function toAgentTurn(turn: AgentTurnRecord): AgentTurnSummary {
-  const best = turn.matches[0]?.score ?? 0;
-  const answered =
-    turn.outcome === "answered" && best >= RETRIEVAL_MIN_SIMILARITY;
+function toAgentTurn(
+  turn: AgentTurnRecord,
+  quotedChunks: ReadonlySet<string | null>,
+): AgentTurnSummary {
   return {
     classification: turn.classification,
     outcome: turn.outcome,
     handoffReason: turn.handoffReason,
     matches: turn.matches.map((match) => ({
       ...match,
-      used: answered && match.score >= RETRIEVAL_CONTEXT_SIMILARITY,
+      used: turn.outcome === "answered" && quotedChunks.has(match.chunkId),
     })),
     classifierModel: turn.classifierModel,
     model: turn.model,
@@ -124,6 +133,7 @@ function toAgentTurn(turn: AgentTurnRecord): AgentTurnSummary {
     tokensOut: turn.tokensOut,
     latencyMs: turn.latencyMs,
     firstTokenMs: turn.firstTokenMs,
+    detail: turn.detail,
     error: turn.error,
     createdAt: turn.createdAt,
   };

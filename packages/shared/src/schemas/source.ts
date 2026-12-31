@@ -21,14 +21,40 @@ export const SOURCE_FILE_NAME_MAX_LENGTH = 200;
 
 export const SOURCE_FILE_TYPES = {
   ".pdf": "application/pdf",
+  ".docx":
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".pptx":
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".csv": "text/csv",
+  ".tsv": "text/tab-separated-values",
   ".md": "text/markdown",
   ".txt": "text/plain",
+  ".html": "text/html",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
 } as const;
 export type SourceFileExtension = keyof typeof SOURCE_FILE_TYPES;
 export type SourceMimeType = (typeof SOURCE_FILE_TYPES)[SourceFileExtension];
 export const SOURCE_FILE_EXTENSIONS = Object.keys(
   SOURCE_FILE_TYPES,
 ) as SourceFileExtension[];
+
+const OLD_OFFICE_FORMATS: Record<string, SourceFileExtension> = {
+  ".doc": ".docx",
+  ".xls": ".xlsx",
+  ".ppt": ".pptx",
+};
+
+/** What to do with an old Office file; `null` for every other type. */
+export function oldFormatAdvice(name: string): string | null {
+  const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
+  const modern = OLD_OFFICE_FORMATS[extension];
+  return modern
+    ? `This is an old file format. Save it as ${modern} and upload that.`
+    : null;
+}
 
 /** The supported extension of a file name, lowercased, or `null`. */
 export function sourceFileExtension(name: string): SourceFileExtension | null {
@@ -41,6 +67,12 @@ export function sourceFileExtension(name: string): SourceFileExtension | null {
 }
 
 /**
+ * Uploads of a developer's own computer. Neon's trigger watches `workspaces/`, so
+ * the deployed `jobs` function leaves these to the one running on that computer.
+ */
+const LOCAL_PREFIX = "local/";
+
+/**
  * Source files live at `workspaces/<workspaceId>/sources/<sourceId>.<ext>` in
  * the `uploads` bucket. Attachments will share the bucket under another
  * prefix, so the ingest trigger and every check match this exact shape.
@@ -49,13 +81,14 @@ export function sourceStorageKey(
   workspaceId: string,
   sourceId: string,
   extension: SourceFileExtension,
+  { local = false }: { local?: boolean } = {},
 ): string {
-  return `workspaces/${workspaceId}/sources/${sourceId}${extension}`;
+  return `${local ? LOCAL_PREFIX : ""}workspaces/${workspaceId}/sources/${sourceId}${extension}`;
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const SOURCE_KEY_PATTERN = new RegExp(
-  `^workspaces/(${UUID})/sources/(${UUID})(\\.pdf|\\.md|\\.txt)$`,
+  `^(?:${LOCAL_PREFIX})?workspaces/(${UUID})/sources/(${UUID})(${SOURCE_FILE_EXTENSIONS.map((extension) => `\\${extension}`).join("|")})$`,
 );
 
 /** Parses a key made by `sourceStorageKey`; `null` for anything else. */
@@ -89,6 +122,8 @@ export const sourceSchema = z.object({
   /** Bytes for files, characters for text sources. */
   size: z.number().int(),
   chunkCount: z.number().int(),
+  /** What the owner should know, such as rows left out of a long table. */
+  notes: z.array(z.string()).default([]),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -116,7 +151,7 @@ export const sourceFileNameSchema = z
     error: `Use a file name under ${SOURCE_FILE_NAME_MAX_LENGTH} characters.`,
   })
   .refine((name) => sourceFileExtension(name) !== null, {
-    error: "Use a PDF, Markdown or text file.",
+    error: "This file type isn't supported.",
   });
 
 export const createSourceUploadSchema = z.object({

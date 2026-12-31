@@ -135,6 +135,8 @@ export const widgetSettingsSchema = z.object({
   color: z.enum(WIDGET_COLORS),
   position: z.enum(WIDGET_POSITIONS),
   greeting: greetingSchema,
+  /** Show visitors where an answer comes from. */
+  showCitations: z.boolean(),
   allowedDomains: z.array(allowedDomainSchema),
 });
 export type WidgetSettingsInput = z.input<typeof widgetSettingsSchema>;

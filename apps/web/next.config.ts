@@ -1,7 +1,12 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@movindesk/shared", "@movindesk/db", "@movindesk/kinde"],
+  transpilePackages: [
+    "@movindesk/shared",
+    "@movindesk/db",
+    "@movindesk/kinde",
+    "@movindesk/rag",
+  ],
   serverExternalPackages: ["@prisma/orm-postgres", "pg"],
   async headers() {
     return [

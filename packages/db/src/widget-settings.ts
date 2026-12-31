@@ -14,6 +14,7 @@ export type WidgetSettingsRecord = {
   color: WidgetColorValue;
   position: WidgetPositionValue;
   greeting: string | null;
+  showCitations: boolean;
   allowedDomains: string[];
   snippetInstalledAt: string | null;
 };
@@ -23,6 +24,7 @@ export type WidgetSettingsUpdate = {
   color: WidgetColorValue;
   position: WidgetPositionValue;
   greeting: string;
+  showCitations: boolean;
   allowedDomains: string[];
 };
 
@@ -33,6 +35,7 @@ const settingsFields = [
   "color",
   "position",
   "greeting",
+  "showCitations",
   "allowedDomains",
   "snippetInstalledAt",
 ] as const;
@@ -44,6 +47,7 @@ type SettingsRow = {
   color: WidgetColorValue;
   position: WidgetPositionValue;
   greeting: string | null;
+  showCitations: boolean;
   allowedDomains: readonly string[];
   snippetInstalledAt: { toString(): string } | null;
 };
@@ -56,6 +60,7 @@ function toRecord(row: SettingsRow): WidgetSettingsRecord {
     color: row.color,
     position: row.position,
     greeting: row.greeting,
+    showCitations: row.showCitations,
     allowedDomains: [...row.allowedDomains],
     snippetInstalledAt: row.snippetInstalledAt?.toString() ?? null,
   };
@@ -83,6 +88,7 @@ export async function updateWidgetSettings(
       color: settings.color,
       position: settings.position,
       greeting: settings.greeting,
+      showCitations: settings.showCitations,
       allowedDomains: settings.allowedDomains,
     });
   return row ? toRecord(row) : null;

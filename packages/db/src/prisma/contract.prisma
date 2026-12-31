@@ -43,6 +43,8 @@ model Workspace {
   snippetInstalledAt     DateTime?            @map("snippet_installed_at")
   // Generated from the knowledge base; empty while it has no ready sources.
   suggestedQuestions     String[]             @default([]) @map("suggested_questions")
+  // Whether visitors see where an answer comes from. Members always do.
+  showCitations          Boolean              @default(false) @map("show_citations")
   createdAt              DateTime             @default(now()) @map("created_at")
   updatedAt              temporal.updatedAt() @map("updated_at")
 
@@ -166,6 +168,8 @@ model Message {
   body           String                 @default("")
   // System messages only: the greeting, handoff and state-change events.
   event          Jsonb?
+  // Agent messages only: the quotes the answer rests on, and whether the visitor sees them.
+  citations      Jsonb?
   classification MessageClassification?
   declined       Boolean                @default(false)
   createdAt      DateTime               @default(now()) @map("created_at")
@@ -293,6 +297,10 @@ model AgentTurn {
   tokensOut       Int                   @default(0) @map("tokens_out")
   latencyMs       Int                   @map("latency_ms")
   firstTokenMs    Int?                  @map("first_token_ms")
+  // Why it was handed off, in the agent's own words. For members only.
+  detail          String?
+  // The RAG's id for this turn: the same one is in its logs.
+  requestId       String?               @map("request_id")
   error           String?
   createdAt       DateTime              @default(now()) @map("created_at")
 

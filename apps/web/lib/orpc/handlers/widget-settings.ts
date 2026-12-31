@@ -24,6 +24,7 @@ export function toSavedWidgetSettings(
       color: record.color,
       position: record.position,
       greeting: record.greeting ?? DEFAULT_GREETING,
+      showCitations: record.showCitations,
       allowedDomains: record.allowedDomains,
     },
     agentAvatarUrl: record.agentAvatarKey

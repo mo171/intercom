@@ -1,35 +1,24 @@
 import "server-only";
 import { getWidgetSettings, listConversationHistory } from "@movindesk/db";
+import { streamDraft } from "@movindesk/rag";
 import {
   AGENT_HISTORY_MESSAGES,
-  AGENT_MODELS,
   defaultAgentName,
   type ReplySuggestionEvent,
 } from "@movindesk/shared";
-import { streamText, type LanguageModelUsage } from "ai";
-import { languageModel, reasoningOptions } from "./models";
-import { replySuggestionPrompt, replySuggestionSystem } from "./prompts";
-import { retrieveKnowledge } from "./retrieve";
-import { assertNormalFinish, nonEmptyReply } from "./stream-checks";
+import { toRagHistory } from "./rag-history";
 
-const FIRST_OUTPUT_TIMEOUT_MS = 20_000;
 const SUGGESTION_TIMEOUT_MS = 60_000;
-
-const REPLY_SUGGESTION_MODEL = AGENT_MODELS.answer;
 
 export type ReplySuggestionRequest = {
   workspaceId: string;
   conversationId: string;
 };
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Streams a reply suggestion for the conversation's latest visitor message.
- * `done` is sent only after a normal finish with a non-empty draft. Every
- * suggestion is logged with its outcome, model, tokens, and latency.
+ * `done` is sent only for a finished, non-empty draft. Every suggestion is logged
+ * with its outcome, model, tokens, and latency.
  */
 export async function* streamReplySuggestion(
   request: ReplySuggestionRequest,
@@ -37,32 +26,15 @@ export async function* streamReplySuggestion(
 ): AsyncGenerator<ReplySuggestionEvent, void> {
   const { workspaceId, conversationId } = request;
   const startedAt = performance.now();
+  // Closing the stream stops the RAG's model call too.
   const controller = new AbortController();
-  const abortSignal = signal
-    ? AbortSignal.any([signal, controller.signal])
-    : controller.signal;
-  let timeoutError = null as Error | null;
-  const timeOut = (message: string) => {
-    timeoutError ??= new Error(message);
-    controller.abort();
-  };
-  const firstOutputTimer = setTimeout(
-    () =>
-      timeOut(
-        `The model produced nothing within ${FIRST_OUTPUT_TIMEOUT_MS / 1000} s`,
-      ),
-    FIRST_OUTPUT_TIMEOUT_MS,
-  );
-  const overallTimer = setTimeout(
-    () =>
-      timeOut(`The draft took longer than ${SUGGESTION_TIMEOUT_MS / 1000} s`),
-    SUGGESTION_TIMEOUT_MS,
-  );
-
-  let tokensIn = 0;
-  let tokensOut = 0;
-  let succeeded = false;
-  let failure: string | null = null;
+  const signals = [
+    controller.signal,
+    AbortSignal.timeout(SUGGESTION_TIMEOUT_MS),
+    ...(signal ? [signal] : []),
+  ];
+  let summary = "";
+  let failure: string | null = "The member cancelled the draft";
   try {
     const [settings, history] = await Promise.all([
       getWidgetSettings(workspaceId),
@@ -73,75 +45,36 @@ export async function* streamReplySuggestion(
       ),
     ]);
     if (!settings) throw new Error(`Workspace ${workspaceId} has no settings`);
-    const visitorMessages = history.filter(
+    const question = history.findLast(
       (message) => message.author === "visitor",
     );
-    const question = visitorMessages.at(-1);
     if (!question) {
       throw new Error("The conversation has no visitor message to reply to");
     }
-    const retrieval = await retrieveKnowledge(
+    for await (const { event, data } of streamDraft({
       workspaceId,
-      question.body,
-      visitorMessages.at(-2)?.body ?? null,
-    );
-    tokensIn += retrieval.tokensIn;
-    const persona = {
+      requestId: crypto.randomUUID(),
+      message: question.body,
+      history: toRagHistory(history.filter((m) => m.id !== question.id)),
       agentName: settings.agentName ?? defaultAgentName(settings.workspaceName),
-      workspaceName: settings.workspaceName,
-    };
-
-    const result = streamText({
-      model: languageModel(REPLY_SUGGESTION_MODEL),
-      system: replySuggestionSystem(persona),
-      prompt: replySuggestionPrompt(history, retrieval.relevant),
-      providerOptions: reasoningOptions(REPLY_SUGGESTION_MODEL),
-      maxOutputTokens: 1500,
-      maxRetries: 1,
-      abortSignal,
-      onError: () => {},
-    });
-    let text = "";
-    let usage: LanguageModelUsage | null = null;
-    for await (const part of result.fullStream) {
-      if (part.type === "text-delta") {
-        if (part.text === "") continue;
-        clearTimeout(firstOutputTimer);
-        text += part.text;
-        yield { type: "delta", text: part.text };
-      } else if (part.type === "finish") {
-        usage = part.totalUsage;
-        tokensIn += usage.inputTokens ?? 0;
-        tokensOut += usage.outputTokens ?? 0;
-        assertNormalFinish(part.finishReason, ["stop"]);
-      } else if (part.type === "error") {
-        throw part.error;
-      } else if (part.type === "abort") {
-        throw (
-          timeoutError ??
-          new Error(
-            signal?.aborted
-              ? "The member cancelled the draft"
-              : "The draft stream was aborted",
-          )
-        );
+      businessName: settings.workspaceName,
+      signal: AbortSignal.any(signals),
+    })) {
+      if (event === "text") {
+        yield { type: "delta", text: data.text };
+      } else {
+        summary = ` model=${data.model} tokensIn=${data.usage.input_tokens} tokensOut=${data.usage.output_tokens}`;
+        failure = null;
+        yield { type: "done", body: data.text };
       }
     }
-    if (!usage) throw new Error("The draft stream ended without finishing");
-    const body = nonEmptyReply(text);
-    succeeded = true;
-    yield { type: "done", body };
   } catch (error) {
-    failure = errorText(timeoutError ?? error);
-    throw timeoutError ?? error;
+    failure = error instanceof Error ? error.message : String(error);
+    throw error;
   } finally {
-    clearTimeout(firstOutputTimer);
-    clearTimeout(overallTimer);
-    // Reached without an error when the member closed the stream mid-draft.
     controller.abort();
-    if (!succeeded) failure ??= "The member cancelled the draft";
     console.info(
-      `[suggestion] conversation=${conversationId.slice(-8)} outcome=${succeeded ? "succeeded" : "failed"} model=${REPLY_SUGGESTION_MODEL.id} tokensIn=${tokensIn} tokensOut=${tokensOut} totalMs=${Math.round(performance.now() - startedAt)}${failure ? ` error=${JSON.stringify(failure)}` : ""}`,
+      `[suggestion] conversation=${conversationId.slice(-8)} outcome=${failure ? "failed" : "succeeded"}${summary} totalMs=${Math.round(performance.now() - startedAt)}${failure ? ` error=${JSON.stringify(failure)}` : ""}`,
     );
   }
 }

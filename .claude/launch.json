@@ -4,15 +4,31 @@
     {
       "name": "web",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["dev"],
+      "runtimeArgs": [
+        "dev"
+      ],
       "port": 3000,
       "autoPort": true
     },
     {
       "name": "realtime",
       "runtimeExecutable": "pnpm",
-      "runtimeArgs": ["--filter", "@movindesk/realtime", "dev"],
+      "runtimeArgs": [
+        "--filter",
+        "@movindesk/realtime",
+        "dev"
+      ],
       "port": 8787
+    },
+    {
+      "name": "jobs",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@movindesk/functions",
+        "dev"
+      ],
+      "port": 8788
     },
     {
       "name": "testhost",

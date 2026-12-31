@@ -98,6 +98,7 @@ export function toSource(record: SourceRecord): Source {
     error: record.error,
     size: record.size,
     chunkCount: record.chunkCount,
+    notes: record.notes,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };

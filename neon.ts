@@ -17,7 +17,6 @@ const profileImagesBucket =
   process.env["STORAGE_PROFILE_IMAGES_BUCKET"] ?? "profile-images";
 
 export default defineConfig({
-  aiGateway: true,
   functions: {
     jobs: {
       name: "MovinDesk jobs",
@@ -27,6 +26,11 @@ export default defineConfig({
         REALTIME_URL: requireEnv("REALTIME_URL"),
         REALTIME_PUBLISH_SECRET: requireEnv("REALTIME_PUBLISH_SECRET"),
         STORAGE_UPLOADS_BUCKET: uploadsBucket,
+        // The RAG's public addresses. A RAG on your own computer can't be reached
+        // from here: run the jobs there too (`pnpm dev:all`).
+        RAG_URL: requireEnv("RAG_URL"),
+        RAG_INGEST_URL: requireEnv("RAG_INGEST_URL"),
+        RAG_SIGNING_KEY: requireEnv("RAG_SIGNING_KEY"),
         // Usage reconciliation reads and reports metered usage in Kinde Billing.
         KINDE_ISSUER_URL: requireEnv("KINDE_ISSUER_URL"),
         KINDE_M2M_CLIENT_ID: requireEnv("KINDE_M2M_CLIENT_ID"),

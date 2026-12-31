@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "pnpm --filter @movindesk/web dev",
+    "dev:all": "docker compose -f rag/docker-compose.yml up -d && pnpm --parallel --filter @movindesk/web --filter @movindesk/realtime --filter @movindesk/functions dev",
     "build": "pnpm --filter @movindesk/web build",
     "functions:plan:dev": "neon config plan --project-id young-violet-71029209 --branch br-muddy-hall-bry5rc5l --env apps/web/.env.local",
     "functions:deploy:dev": "neon deploy --project-id young-violet-71029209 --branch br-muddy-hall-bry5rc5l --env apps/web/.env.local --no-env-pull",

@@ -53,6 +53,20 @@ export const knowledgeContract = {
     )
     .input(createSourceUploadSchema)
     .output(sourceUploadSchema),
+  finishUpload: oc
+    .errors(sourceErrors)
+    .meta(
+      openapi({
+        method: "POST",
+        path: "/knowledge-base/sources/{id}/uploaded",
+        summary: "Say that a file has reached storage",
+        description:
+          "Processing starts by itself when the file lands in storage. Only a development setup, where storage can't reach the jobs, needs this call to start it.",
+        tags: ["Knowledge base"],
+      }),
+    )
+    .input(sourceIdInput)
+    .output(z.object({ id: z.string() })),
   createText: oc
     .errors(permissionErrors)
     .meta(

@@ -62,6 +62,8 @@ export type MessageRecord = {
   body: string;
   /** Raw jsonb for system messages; parse it with `systemEventSchema`. */
   event: unknown;
+  /** Raw jsonb for agent messages; parse it with `storedCitationsSchema`. */
+  citations: unknown;
   classification: MessageClassificationValue | null;
   declined: boolean;
   createdAt: string;
@@ -82,8 +84,12 @@ export type MessageDraft =
   | { author: "visitor"; body: string }
   | { author: "member"; body: string; memberId: string }
   /** `id` lets the streamed reply and the saved message share one id. */
-  | { author: "agent"; body: string; id?: string }
+  | { author: "agent"; body: string; id?: string; citations?: JsonValue }
   | { author: "system"; event: SystemEventValue };
+
+/** What `messages.citations` may hold: the web app validates its shape. */
+export type JsonValue =
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Instant = Temporal.Instant;
@@ -109,6 +115,7 @@ const messageFields = [
   "event",
   "classification",
   "declined",
+  "citations",
   "createdAt",
 ] as const;
 
@@ -131,6 +138,8 @@ type MessageRow = {
   author: MessageAuthorValue;
   body: string;
   event: unknown;
+  /** Raw jsonb for agent messages; parse it with `storedCitationsSchema`. */
+  citations: unknown;
   classification: MessageClassificationValue | null;
   declined: boolean;
   createdAt: Instant;
@@ -161,6 +170,7 @@ function toMessageRecord(row: MessageRow): MessageRecord {
     event: row.event,
     classification: row.classification,
     declined: row.declined,
+    citations: row.citations,
     createdAt: row.createdAt.toString(),
     member: row.member
       ? {
@@ -221,6 +231,9 @@ async function insertMessages(
           workspaceId,
           author: "agent",
           body: draft.body,
+          ...(draft.citations === undefined
+            ? {}
+            : { citations: draft.citations }),
           createdAt,
         });
         break;
@@ -865,7 +878,12 @@ export async function isAgentTurnCurrent(
 }
 
 export type AgentOutcome =
-  | { kind: "reply"; messageId: string; body: string }
+  | {
+      kind: "reply";
+      messageId: string;
+      body: string;
+      citations?: JsonValue;
+    }
   | { kind: "handoff"; reason: HandoffReasonValue };
 
 /**
@@ -885,7 +903,14 @@ export async function applyAgentOutcome(
   let draft: MessageDraft;
   switch (outcome.kind) {
     case "reply":
-      draft = { author: "agent", id: outcome.messageId, body: outcome.body };
+      draft = {
+        author: "agent",
+        id: outcome.messageId,
+        body: outcome.body,
+        ...(outcome.citations === undefined
+          ? {}
+          : { citations: outcome.citations }),
+      };
       break;
     case "handoff":
       state = "waiting";

@@ -5,9 +5,12 @@ import type {
   MessageRecord,
 } from "@movindesk/db";
 import {
+  storedCitationsSchema,
   systemEventSchema,
   toConversationSummary,
+  type Citation,
   type ConversationDetail,
+  type MemberCitation,
   type Message,
   type MessageMember,
 } from "@movindesk/shared";
@@ -18,6 +21,28 @@ export {
   toConversationSummary,
   toVisitor,
 } from "@movindesk/shared";
+
+/** Every quote behind an agent reply. For members only. */
+export function memberCitations(stored: unknown): MemberCitation[] {
+  const parsed = storedCitationsSchema.safeParse(stored);
+  return parsed.success ? parsed.data.items : [];
+}
+
+/**
+ * What the visitor may see: nothing, unless the workspace showed citations when
+ * the reply was written. Picks the fields, so ids never reach the widget.
+ */
+function visitorCitations(stored: unknown): Citation[] {
+  const parsed = storedCitationsSchema.safeParse(stored);
+  if (!parsed.success || !parsed.data.shown) return [];
+  return parsed.data.items.map(({ number, source, section, page, quote }) => ({
+    number,
+    source,
+    section,
+    page,
+    quote,
+  }));
+}
 
 const FORMER_MEMBER_NAME = "Team member";
 
@@ -65,7 +90,12 @@ export function toMessages(records: readonly MessageRecord[]): Message[] {
           declined: record.declined,
         };
       case "agent":
-        return { ...base, author: "agent", body: record.body };
+        return {
+          ...base,
+          author: "agent",
+          body: record.body,
+          citations: visitorCitations(record.citations),
+        };
       case "member":
         return {
           ...base,
