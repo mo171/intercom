@@ -68,10 +68,6 @@ export function InviteForm() {
             Invite
           </Button>
         </div>
-        <p className="text-[13px]/snug text-muted-foreground">
-          Support members read and reply to conversations, and use reply
-          suggestions.
-        </p>
         <FieldError errors={[errors.email, errors.root]} />
       </SettingsRow>
     </form>

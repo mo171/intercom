@@ -16,8 +16,10 @@ import { Loader2Icon, MailIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { IconButton } from "@/components/dashboard/icon-button";
+import { PageColumns } from "@/components/dashboard/page-columns";
 import { SettingsSection } from "@/components/dashboard/settings-section";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { AvatarPicture } from "@/components/avatar-picture";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +42,7 @@ import { orpc } from "@/lib/orpc/client";
 import { writeTeam } from "@/lib/team/cache";
 import { InviteForm } from "./invite-form";
 import { ROLE_ITEMS, ROLE_LABELS } from "./role";
+import { RoleGuide } from "./role-guide";
 
 const dateFormat = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -239,8 +242,10 @@ function MemberRow({
   return (
     <div className="flex items-center gap-3 p-4 @2xl:px-5">
       <Avatar>
-        <AvatarImage src={member.avatarUrl} alt="" />
-        <AvatarFallback>{initialsOf(member.name)}</AvatarFallback>
+        <AvatarPicture
+          src={member.avatarUrl}
+          initials={initialsOf(member.name)}
+        />
       </Avatar>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-sm font-medium">
@@ -329,23 +334,24 @@ export function TeamScreen() {
   const canManage = current.permissions.includes("members:manage");
 
   return (
-    <div className="flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-6 lg:px-6 lg:py-8">
-      <div className="flex max-w-xl flex-col gap-1.5">
-        <h1 className="font-display text-3xl tracking-[-0.04em]">Team</h1>
-        <p className="text-sm text-muted-foreground">
-          {canManage
-            ? "Invite people to help with conversations, choose who's an owner, and remove people who no longer need access."
-            : "Everyone who works in this workspace."}
-        </p>
-      </div>
-      {canManage ? (
-        <SettingsSection
-          title="Invite a member"
-          description="Invited people join with the support role."
-        >
-          <InviteForm />
-        </SettingsSection>
-      ) : null}
+    <PageColumns
+      title="Team"
+      description={
+        canManage
+          ? "Invite people to help with conversations, choose who's an owner, and remove people who no longer need access."
+          : "Everyone who works in this workspace."
+      }
+      aside={
+        <>
+          {canManage ? (
+            <SettingsSection title="Invite a member">
+              <InviteForm />
+            </SettingsSection>
+          ) : null}
+          <RoleGuide />
+        </>
+      }
+    >
       <SettingsSection
         title="Members"
         description={`${team.members.length} ${team.members.length === 1 ? "member" : "members"}`}
@@ -375,6 +381,6 @@ export function TeamScreen() {
           ))}
         </SettingsSection>
       ) : null}
-    </div>
+    </PageColumns>
   );
 }

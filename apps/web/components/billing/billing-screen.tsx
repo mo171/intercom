@@ -4,6 +4,7 @@ import type { BillingOverview, PortalSection } from "@movindesk/shared";
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query";
 import { ExternalLinkIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
+import { PageColumns } from "@/components/dashboard/page-columns";
 import {
   SettingsRow,
   SettingsSection,
@@ -61,12 +62,6 @@ function PortalButton({
       )}
     </Button>
   );
-}
-
-function aiRepliesCount(usage: BillingOverview["aiReplies"]): string {
-  return usage.included === null
-    ? `${usage.used}`
-    : `${usage.used} / ${usage.included}`;
 }
 
 function overageText(usage: BillingOverview["aiReplies"]): string {
@@ -137,22 +132,23 @@ export function BillingScreen() {
   const portal = usePortal();
 
   return (
-    <div className="flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-6 lg:px-6 lg:py-8">
-      <div className="flex max-w-xl flex-col gap-1.5">
-        <h1 className="font-display text-3xl tracking-[-0.04em]">Billing</h1>
-        <p className="text-sm text-muted-foreground">
-          Your workspace&apos;s plan and usage. Plans, invoices, and payments
-          are handled by Kinde and Stripe.
-        </p>
-        {billing.aiReplies.available ? (
-          <p className="text-sm">
-            AI replies{" "}
-            <span className="font-semibold tabular-nums">
-              {aiRepliesCount(billing.aiReplies)}
-            </span>
+    <PageColumns
+      title="Billing"
+      description="Your workspace's plan and usage. Plans, invoices, and payments are handled by Kinde and Stripe."
+      aside={
+        <SettingsSection
+          title="Usage this cycle"
+          description={cycleText(billing.cycle)}
+        >
+          <AiRepliesRow usage={billing.aiReplies} />
+          <p className="p-4 text-[13px]/snug text-muted-foreground">
+            {billing.cycle.source === "kinde"
+              ? "Usage resets when a new cycle starts."
+              : "Kinde reported no billing period, so this shows the calendar month."}
           </p>
-        ) : null}
-      </div>
+        </SettingsSection>
+      }
+    >
       <SettingsSection title="Plan">
         <SettingsRow label="Current plan">
           <p className="text-sm font-semibold">
@@ -165,24 +161,11 @@ export function BillingScreen() {
             variant="default"
           />
         </SettingsRow>
-        <SettingsRow
-          label="Billing cycle"
-          description={
-            billing.cycle.source === "kinde"
-              ? "Usage resets when a new cycle starts."
-              : "Kinde reported no billing period, so this shows the calendar month."
-          }
-        >
-          <p className="text-sm tabular-nums">{cycleText(billing.cycle)}</p>
-        </SettingsRow>
-        <AiRepliesRow usage={billing.aiReplies} />
         <ReplySuggestionsRow available={billing.replySuggestions.available} />
-      </SettingsSection>
-      <SettingsSection
-        title="Payment details"
-        description="The card your invoices are charged to."
-      >
-        <SettingsRow label="Payment method">
+        <SettingsRow
+          label="Payment method"
+          description="The card your invoices are charged to."
+        >
           <PortalButton
             section="payment"
             label="Manage payment details"
@@ -190,6 +173,6 @@ export function BillingScreen() {
           />
         </SettingsRow>
       </SettingsSection>
-    </div>
+    </PageColumns>
   );
 }

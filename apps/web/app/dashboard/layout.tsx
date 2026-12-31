@@ -42,14 +42,14 @@ export default async function DashboardLayout({
                 defaultOpen={defaultOpen}
                 style={
                   {
-                    "--sidebar-width": "calc(var(--spacing) * 72)",
+                    "--sidebar-width": "calc(var(--spacing) * 56)",
                     "--sidebar-width-icon": "calc(var(--spacing) * 13)",
                     "--header-height": "calc(var(--spacing) * 12)",
                   } as CSSProperties
                 }
               >
                 <AppSidebar variant="inset" />
-                <SidebarInset className="isolate">
+                <SidebarInset className="isolate min-w-0">
                   <div
                     aria-hidden
                     className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 rounded-t-xl bg-linear-to-b from-brand/[0.07] to-transparent"

@@ -112,11 +112,11 @@ export function WidgetSettingsScreen() {
   ];
 
   return (
-    <div className="@container flex flex-1 flex-col gap-6 px-4 py-6 lg:px-6 lg:py-8">
+    <div className="@container mx-auto flex w-full max-w-[100rem] flex-1 flex-col gap-6 px-4 py-6 lg:px-6 lg:py-8">
       <PageHeader autosave={autosave} />
       <SetupProgress steps={setupSteps} />
 
-      <div className="grid gap-8 @5xl:grid-cols-[minmax(0,1fr)_25rem] @5xl:items-start">
+      <div className="grid gap-8 @5xl:grid-cols-[minmax(0,1fr)_25rem] @5xl:items-start @7xl:grid-cols-[minmax(0,1fr)_28rem]">
         <div className="flex min-w-0 flex-col gap-8">
           <AppearanceSection
             form={form}
@@ -139,7 +139,7 @@ export function WidgetSettingsScreen() {
           appearance={appearance}
           showCitations={showCitations}
           domain={allowedDomains[0] ?? "yourwebsite.com"}
-          className="mx-auto w-full max-w-[25rem] @5xl:sticky @5xl:top-6 @5xl:mx-0"
+          className="mx-auto w-full max-w-[25rem] @5xl:sticky @5xl:top-6 @5xl:mx-0 @5xl:max-w-none"
         />
       </div>
       <Toaster position="top-center" />

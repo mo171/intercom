@@ -29,6 +29,7 @@ import {
 import { type ReactNode, useState } from "react";
 import { Dropzone } from "@/components/dashboard/dropzone";
 import { IconButton } from "@/components/dashboard/icon-button";
+import { PageColumns } from "@/components/dashboard/page-columns";
 import { SettingsSection } from "@/components/dashboard/settings-section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,7 @@ import { useArrivals } from "@/lib/use-arrivals";
 import { cn } from "@/lib/utils";
 import { ChunkPreviewDialog } from "@/components/dashboard/chunk-preview-dialog";
 import { SourceTypeIcon } from "./source-type-icon";
+import { SuggestedQuestions } from "./suggested-questions";
 import { TextSourceDialog } from "./text-source-dialog";
 import { type SourceUploadItem, useSourceUploads } from "./use-source-upload";
 
@@ -424,7 +426,7 @@ function SourceRow({
 
 export function KnowledgeSection() {
   const {
-    data: { sources },
+    data: { sources, suggestedQuestions },
   } = useSuspenseQuery(orpc.knowledge.get.queryOptions());
   const uploads = useSourceUploads(sources);
   const isNew = useArrivals(sources.map((source) => source.id));
@@ -449,106 +451,129 @@ export function KnowledgeSection() {
   );
   const empty = sources.length === 0 && pendingUploads.length === 0;
 
+  const ready = sources.filter((source) => source.chunkCount > 0);
+  const chunks = ready.reduce((sum, source) => sum + source.chunkCount, 0);
+
   return (
-    <SettingsSection
-      id="sources"
-      title="Sources"
-      description="The agent answers only from these. Open a ready source to see the chunks it learned."
-      action={
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => setTextDialog({ open: true, sourceId: null })}
-        >
-          <PlusIcon data-icon="inline-start" aria-hidden />
-          Add text
-        </Button>
+    <PageColumns
+      title="Knowledge base"
+      description="Everything the agent answers from. Add files or text, and check what it learned."
+      asideFirst
+      aside={
+        <>
+          <SettingsSection
+            title="Add knowledge"
+            description="Files, pictures or plain text."
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setTextDialog({ open: true, sourceId: null })}
+              >
+                <PlusIcon data-icon="inline-start" aria-hidden />
+                Add text
+              </Button>
+            }
+          >
+            <div className="flex flex-col gap-2 p-4 md:p-5">
+              <Dropzone
+                multiple
+                accept={SOURCE_FILE_EXTENSIONS}
+                maxBytes={SOURCE_MAX_BYTES}
+                title="Drag and drop your files"
+                hint="PDF, Word, Excel, PowerPoint, CSV, web pages, text or pictures, up to 10 MB each"
+                onFiles={(files) => {
+                  setRejections([]);
+                  uploads.upload(files);
+                }}
+                adviseOn={oldFormatAdvice}
+                onReject={(rejected) =>
+                  setRejections(
+                    rejected.map((item) => `${item.fileName}: ${item.reason}`),
+                  )
+                }
+              />
+              <p className="flex items-start gap-1.5 px-0.5 text-xs/relaxed text-muted-foreground">
+                <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                Visitors can be told anything in here, so leave out what&apos;s
+                private. A file with the same name replaces the old one.
+              </p>
+              {rejections.map((message) => (
+                <FieldError key={message} className="break-words">
+                  {message}
+                </FieldError>
+              ))}
+            </div>
+          </SettingsSection>
+          <SuggestedQuestions questions={suggestedQuestions} />
+        </>
       }
     >
-      <div className="flex flex-col gap-2 p-4 md:p-5">
-        <Dropzone
-          multiple
-          accept={SOURCE_FILE_EXTENSIONS}
-          maxBytes={SOURCE_MAX_BYTES}
-          title="Drag and drop your files"
-          hint="PDF, Word, Excel, PowerPoint, CSV, web pages, text or pictures, up to 10 MB each. A file with the same name replaces the old one."
-          onFiles={(files) => {
-            setRejections([]);
-            uploads.upload(files);
-          }}
-          adviseOn={oldFormatAdvice}
-          onReject={(rejected) =>
-            setRejections(
-              rejected.map((item) => `${item.fileName}: ${item.reason}`),
-            )
-          }
-        />
-        <p className="flex items-start gap-1.5 px-0.5 text-xs/relaxed text-muted-foreground">
-          <InfoIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          Visitors can be told anything in here, so leave out what&apos;s
-          private.
-        </p>
-        {rejections.map((message) => (
-          <FieldError key={message} className="break-words">
-            {message}
-          </FieldError>
-        ))}
-      </div>
-
-      {empty ? (
-        <Empty className="py-8">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <BookOpenIcon aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>No sources yet</EmptyTitle>
-            <EmptyDescription>
-              Upload a file or add some text. The agent stays off until a source
-              is ready, so in the meantime every new conversation lands in your
-              inbox as waiting and you reply yourself.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <ul className="divide-y">
-          {pendingUploads.map((upload) => (
-            <RowShell
-              key={upload.key}
-              entering
-              kind="file"
-              name={upload.name}
-              meta={<UploadMeta upload={upload} />}
-              badge={upload.error ? null : <UploadingBadge />}
-            >
-              {upload.error ? (
-                <IconButton
-                  label="Dismiss"
-                  onClick={() => uploads.dismiss(upload.key)}
-                >
-                  <XIcon aria-hidden />
-                </IconButton>
-              ) : null}
-            </RowShell>
-          ))}
-          {sources.map((source) => (
-            <SourceRow
-              key={source.id}
-              source={source}
-              upload={uploadFor.get(source.id)}
-              onPreview={() =>
-                setPreview({
-                  open: true,
-                  source: { id: source.id, name: source.name },
-                })
-              }
-              onEdit={() => setTextDialog({ open: true, sourceId: source.id })}
-              onDismissUpload={uploads.dismiss}
-              entering={isNew(source.id) && !uploadFor.has(source.id)}
-            />
-          ))}
-        </ul>
-      )}
-
+      <SettingsSection
+        id="sources"
+        title="Sources"
+        description={
+          empty
+            ? "The agent answers only from these."
+            : `The agent answers only from these: ${plural(ready.length, "source", "sources")} ready, ${plural(chunks, "chunk", "chunks")} learned. Open one to see them.`
+        }
+      >
+        {empty ? (
+          <Empty className="py-8">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <BookOpenIcon aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>No sources yet</EmptyTitle>
+              <EmptyDescription>
+                Upload a file or add some text. The agent stays off until a
+                source is ready, so in the meantime every new conversation lands
+                in your inbox as waiting and you reply yourself.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <ul className="divide-y">
+            {pendingUploads.map((upload) => (
+              <RowShell
+                key={upload.key}
+                entering
+                kind="file"
+                name={upload.name}
+                meta={<UploadMeta upload={upload} />}
+                badge={upload.error ? null : <UploadingBadge />}
+              >
+                {upload.error ? (
+                  <IconButton
+                    label="Dismiss"
+                    onClick={() => uploads.dismiss(upload.key)}
+                  >
+                    <XIcon aria-hidden />
+                  </IconButton>
+                ) : null}
+              </RowShell>
+            ))}
+            {sources.map((source) => (
+              <SourceRow
+                key={source.id}
+                source={source}
+                upload={uploadFor.get(source.id)}
+                onPreview={() =>
+                  setPreview({
+                    open: true,
+                    source: { id: source.id, name: source.name },
+                  })
+                }
+                onEdit={() =>
+                  setTextDialog({ open: true, sourceId: source.id })
+                }
+                onDismissUpload={uploads.dismiss}
+                entering={isNew(source.id) && !uploadFor.has(source.id)}
+              />
+            ))}
+          </ul>
+        )}
+      </SettingsSection>
       <TextSourceDialog
         open={textDialog.open}
         sourceId={textDialog.sourceId}
@@ -561,6 +586,6 @@ export function KnowledgeSection() {
         source={preview.source}
         onOpenChange={(open) => setPreview((current) => ({ ...current, open }))}
       />
-    </SettingsSection>
+    </PageColumns>
   );
 }
