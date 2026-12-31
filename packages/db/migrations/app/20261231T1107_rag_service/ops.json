@@ -1,0 +1,450 @@
+[
+  {
+    "id": "column.public.chunks.access_group",
+    "label": "Add column \"access_group\" to \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "access_group",
+        "table": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"access_group\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "access_group"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"access_group\"",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ADD COLUMN \"access_group\" text DEFAULT 'everyone' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"access_group\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "access_group"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.chunks.content_type",
+    "label": "Add column \"content_type\" to \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "content_type",
+        "table": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"content_type\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "content_type"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"content_type\"",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ADD COLUMN \"content_type\" text DEFAULT 'text' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"content_type\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "content_type"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.chunks.flagged",
+    "label": "Add column \"flagged\" to \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "flagged",
+        "table": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"flagged\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "flagged"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"flagged\"",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ADD COLUMN \"flagged\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"flagged\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "flagged"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.chunks.page",
+    "label": "Add column \"page\" to \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "page",
+        "table": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"page\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "page"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"page\"",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ADD COLUMN \"page\" int4"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"page\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "page"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.chunks.section",
+    "label": "Add column \"section\" to \"chunks\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "section",
+        "table": "chunks"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"section\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "section"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"section\"",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ADD COLUMN \"section\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"section\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "chunks",
+          "section"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.sources.access_group",
+    "label": "Add column \"access_group\" to \"sources\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "access_group",
+        "table": "sources"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"access_group\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "access_group"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"access_group\"",
+        "sql": "ALTER TABLE \"public\".\"sources\" ADD COLUMN \"access_group\" text DEFAULT 'everyone' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"access_group\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "access_group"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.sources.index_version",
+    "label": "Add column \"index_version\" to \"sources\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "index_version",
+        "table": "sources"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"index_version\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "index_version"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"index_version\"",
+        "sql": "ALTER TABLE \"public\".\"sources\" ADD COLUMN \"index_version\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"index_version\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "index_version"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.sources.notes",
+    "label": "Add column \"notes\" to \"sources\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "notes",
+        "table": "sources"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"notes\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "notes"
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"notes\"",
+        "sql": "ALTER TABLE \"public\".\"sources\" ADD COLUMN \"notes\" text[] DEFAULT '{}' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"notes\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "sources",
+          "notes"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.sources.sources_notes_elem_not_null_f914e30f",
+    "label": "Add check constraint \"sources_notes_elem_not_null_f914e30f\" on \"sources\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "sources_notes_elem_not_null_f914e30f",
+        "table": "sources"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"sources_notes_elem_not_null_f914e30f\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sources_notes_elem_not_null_f914e30f",
+          "public",
+          "\"public\".\"sources\""
+        ]
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"sources_notes_elem_not_null_f914e30f\"",
+        "sql": "ALTER TABLE \"public\".\"sources\" ADD CONSTRAINT \"sources_notes_elem_not_null_f914e30f\" CHECK (array_position(\"notes\", NULL) IS NULL)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"sources_notes_elem_not_null_f914e30f\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "sources_notes_elem_not_null_f914e30f",
+          "public",
+          "\"public\".\"sources\""
+        ]
+      }
+    ]
+  },
+  {
+    "id": "raw.public.chunks.search",
+    "label": "Add the generated full-text column \"search\" to \"chunks\", with its index",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "add the generated column: headings count more than the text",
+        "sql": "ALTER TABLE \"public\".\"chunks\" ADD COLUMN \"search\" tsvector GENERATED ALWAYS AS (\n              setweight(to_tsvector('english', coalesce(\"section\", '')), 'A') ||\n              setweight(to_tsvector('english', \"content\"), 'B')\n            ) STORED"
+      },
+      {
+        "description": "index the generated column",
+        "sql": "CREATE INDEX \"chunks_search_idx\" ON \"public\".\"chunks\" USING gin (\"search\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify the index exists",
+        "sql": "SELECT to_regclass('\"public\".\"chunks_search_idx\"') IS NOT NULL AS \"result\""
+      }
+    ]
+  },
+  {
+    "id": "raw.role.rag_service",
+    "label": "Create the role \"rag_service\": chunks and sources, nothing else",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create the role",
+        "sql": "DO $$ BEGIN\n              IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'rag_service') THEN\n                CREATE ROLE \"rag_service\" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;\n              END IF;\n            END $$"
+      },
+      {
+        "description": "stop its slow or forgotten queries",
+        "sql": "ALTER ROLE \"rag_service\" SET statement_timeout = '30s'"
+      },
+      {
+        "description": "stop its forgotten transactions",
+        "sql": "ALTER ROLE \"rag_service\" SET idle_in_transaction_session_timeout = '30s'"
+      },
+      {
+        "description": "let it see the schema",
+        "sql": "GRANT USAGE ON SCHEMA \"public\" TO \"rag_service\""
+      },
+      {
+        "description": "let it replace a source's chunks",
+        "sql": "GRANT SELECT, INSERT, DELETE ON \"public\".\"chunks\" TO \"rag_service\""
+      },
+      {
+        "description": "let it read sources",
+        "sql": "GRANT SELECT ON \"public\".\"sources\" TO \"rag_service\""
+      },
+      {
+        "description": "let it record how indexing went, and nothing else about a source",
+        "sql": "GRANT UPDATE (\"status\", \"error\", \"size\", \"chunk_count\", \"ingested_etag\", \"index_version\", \"notes\", \"revision\", \"updated_at\") ON \"public\".\"sources\" TO \"rag_service\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify it may read chunks and sources, and no other table",
+        "sql": "SELECT array_agg(DISTINCT \"table_name\"::text ORDER BY \"table_name\"::text) = ARRAY['chunks', 'sources'] AS \"result\" FROM information_schema.table_privileges WHERE \"grantee\" = 'rag_service' AND \"privilege_type\" = 'SELECT'"
+      }
+    ]
+  }
+]

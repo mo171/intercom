@@ -39,7 +39,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'7904bab7874dafef270fcace11827f3353473954f0c751a1c378f8162fb2ee47'>;
+  StorageHashBase<'ec9702e25c0b6189b5a04462ee5fd32f76e4a6fd0a9c1f9f1577b347b9aa0848'>;
 export type ExecutionHash =
   ExecutionHashBase<'935debda65339a8609a9393807079e7911aac2a22b58c522d97498f3de852661'>;
 export type ProfileHash =
@@ -298,11 +298,16 @@ export type FieldOutputTypes = {
       readonly workspaceId: CodecTypes['pg/uuid@1']['output'];
     };
     readonly Chunk: {
+      readonly accessGroup: CodecTypes['pg/text@1']['output'];
       readonly content: CodecTypes['pg/text@1']['output'];
+      readonly contentType: CodecTypes['pg/text@1']['output'];
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
       readonly embedding: Vector<1024>;
+      readonly flagged: CodecTypes['pg/text@1']['output'] | null;
       readonly id: CodecTypes['pg/uuid@1']['output'];
+      readonly page: CodecTypes['pg/int4@1']['output'] | null;
       readonly position: CodecTypes['pg/int4@1']['output'];
+      readonly section: CodecTypes['pg/text@1']['output'] | null;
       readonly sourceId: CodecTypes['pg/uuid@1']['output'];
       readonly tokenCount: CodecTypes['pg/int4@1']['output'];
       readonly workspaceId: CodecTypes['pg/uuid@1']['output'];
@@ -368,14 +373,17 @@ export type FieldOutputTypes = {
       readonly workspaceId: CodecTypes['pg/uuid@1']['output'];
     };
     readonly Source: {
+      readonly accessGroup: CodecTypes['pg/text@1']['output'];
       readonly chunkCount: CodecTypes['pg/int4@1']['output'];
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
       readonly error: CodecTypes['pg/text@1']['output'] | null;
       readonly id: CodecTypes['pg/uuid@1']['output'];
+      readonly indexVersion: CodecTypes['pg/text@1']['output'] | null;
       readonly ingestedEtag: CodecTypes['pg/text@1']['output'] | null;
       readonly kind: 'file' | 'text';
       readonly mimeType: CodecTypes['pg/text@1']['output'] | null;
       readonly name: CodecTypes['pg/text@1']['output'];
+      readonly notes: ReadonlyArray<CodecTypes['pg/text@1']['output']>;
       readonly revision: CodecTypes['pg/int4@1']['output'];
       readonly size: CodecTypes['pg/int4@1']['output'];
       readonly status: 'uploaded' | 'processing' | 'ready' | 'failed';
@@ -468,11 +476,16 @@ export type FieldInputTypes = {
       readonly workspaceId: CodecTypes['pg/uuid@1']['input'];
     };
     readonly Chunk: {
+      readonly accessGroup: CodecTypes['pg/text@1']['input'];
       readonly content: CodecTypes['pg/text@1']['input'];
+      readonly contentType: CodecTypes['pg/text@1']['input'];
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
       readonly embedding: CodecTypes['pg/vector@1']['input'];
+      readonly flagged: CodecTypes['pg/text@1']['input'] | null;
       readonly id: CodecTypes['pg/uuid@1']['input'];
+      readonly page: CodecTypes['pg/int4@1']['input'] | null;
       readonly position: CodecTypes['pg/int4@1']['input'];
+      readonly section: CodecTypes['pg/text@1']['input'] | null;
       readonly sourceId: CodecTypes['pg/uuid@1']['input'];
       readonly tokenCount: CodecTypes['pg/int4@1']['input'];
       readonly workspaceId: CodecTypes['pg/uuid@1']['input'];
@@ -538,14 +551,17 @@ export type FieldInputTypes = {
       readonly workspaceId: CodecTypes['pg/uuid@1']['input'];
     };
     readonly Source: {
+      readonly accessGroup: CodecTypes['pg/text@1']['input'];
       readonly chunkCount: CodecTypes['pg/int4@1']['input'];
       readonly createdAt: CodecTypes['pg/timestamptz-temporal@1']['input'];
       readonly error: CodecTypes['pg/text@1']['input'] | null;
       readonly id: CodecTypes['pg/uuid@1']['input'];
+      readonly indexVersion: CodecTypes['pg/text@1']['input'] | null;
       readonly ingestedEtag: CodecTypes['pg/text@1']['input'] | null;
       readonly kind: 'file' | 'text';
       readonly mimeType: CodecTypes['pg/text@1']['input'] | null;
       readonly name: CodecTypes['pg/text@1']['input'];
+      readonly notes: ReadonlyArray<CodecTypes['pg/text@1']['input']>;
       readonly revision: CodecTypes['pg/int4@1']['input'];
       readonly size: CodecTypes['pg/int4@1']['input'];
       readonly status: 'uploaded' | 'processing' | 'ready' | 'failed';
@@ -638,11 +654,16 @@ export type StorageColumnTypes = {
       readonly workspace_id: CodecTypes['pg/uuid@1']['output'];
     };
     readonly chunks: {
+      readonly access_group: CodecTypes['pg/text@1']['output'];
       readonly content: CodecTypes['pg/text@1']['output'];
+      readonly content_type: CodecTypes['pg/text@1']['output'];
       readonly created_at: CodecTypes['pg/timestamptz-temporal@1']['output'];
       readonly embedding: Vector<1024>;
+      readonly flagged: CodecTypes['pg/text@1']['output'] | null;
       readonly id: CodecTypes['pg/uuid@1']['output'];
+      readonly page: CodecTypes['pg/int4@1']['output'] | null;
       readonly position: CodecTypes['pg/int4@1']['output'];
+      readonly section: CodecTypes['pg/text@1']['output'] | null;
       readonly source_id: CodecTypes['pg/uuid@1']['output'];
       readonly token_count: CodecTypes['pg/int4@1']['output'];
       readonly workspace_id: CodecTypes['pg/uuid@1']['output'];
@@ -708,14 +729,17 @@ export type StorageColumnTypes = {
       readonly workspace_id: CodecTypes['pg/uuid@1']['output'];
     };
     readonly sources: {
+      readonly access_group: CodecTypes['pg/text@1']['output'];
       readonly chunk_count: CodecTypes['pg/int4@1']['output'];
       readonly created_at: CodecTypes['pg/timestamptz-temporal@1']['output'];
       readonly error: CodecTypes['pg/text@1']['output'] | null;
       readonly id: CodecTypes['pg/uuid@1']['output'];
+      readonly index_version: CodecTypes['pg/text@1']['output'] | null;
       readonly ingested_etag: CodecTypes['pg/text@1']['output'] | null;
       readonly kind: 'file' | 'text';
       readonly mime_type: CodecTypes['pg/text@1']['output'] | null;
       readonly name: CodecTypes['pg/text@1']['output'];
+      readonly notes: ReadonlyArray<CodecTypes['pg/text@1']['output']>;
       readonly revision: CodecTypes['pg/int4@1']['output'];
       readonly size: CodecTypes['pg/int4@1']['output'];
       readonly status: 'uploaded' | 'processing' | 'ready' | 'failed';
@@ -808,11 +832,16 @@ export type StorageColumnInputTypes = {
       readonly workspace_id: CodecTypes['pg/uuid@1']['input'];
     };
     readonly chunks: {
+      readonly access_group: CodecTypes['pg/text@1']['input'];
       readonly content: CodecTypes['pg/text@1']['input'];
+      readonly content_type: CodecTypes['pg/text@1']['input'];
       readonly created_at: CodecTypes['pg/timestamptz-temporal@1']['input'];
       readonly embedding: CodecTypes['pg/vector@1']['input'];
+      readonly flagged: CodecTypes['pg/text@1']['input'] | null;
       readonly id: CodecTypes['pg/uuid@1']['input'];
+      readonly page: CodecTypes['pg/int4@1']['input'] | null;
       readonly position: CodecTypes['pg/int4@1']['input'];
+      readonly section: CodecTypes['pg/text@1']['input'] | null;
       readonly source_id: CodecTypes['pg/uuid@1']['input'];
       readonly token_count: CodecTypes['pg/int4@1']['input'];
       readonly workspace_id: CodecTypes['pg/uuid@1']['input'];
@@ -878,14 +907,17 @@ export type StorageColumnInputTypes = {
       readonly workspace_id: CodecTypes['pg/uuid@1']['input'];
     };
     readonly sources: {
+      readonly access_group: CodecTypes['pg/text@1']['input'];
       readonly chunk_count: CodecTypes['pg/int4@1']['input'];
       readonly created_at: CodecTypes['pg/timestamptz-temporal@1']['input'];
       readonly error: CodecTypes['pg/text@1']['input'] | null;
       readonly id: CodecTypes['pg/uuid@1']['input'];
+      readonly index_version: CodecTypes['pg/text@1']['input'] | null;
       readonly ingested_etag: CodecTypes['pg/text@1']['input'] | null;
       readonly kind: 'file' | 'text';
       readonly mime_type: CodecTypes['pg/text@1']['input'] | null;
       readonly name: CodecTypes['pg/text@1']['input'];
+      readonly notes: ReadonlyArray<CodecTypes['pg/text@1']['input']>;
       readonly revision: CodecTypes['pg/int4@1']['input'];
       readonly size: CodecTypes['pg/int4@1']['input'];
       readonly status: 'uploaded' | 'processing' | 'ready' | 'failed';
@@ -985,11 +1017,16 @@ export namespace Models {
     readonly [RelationKeys]?: 'conversation' | 'message' | 'workspace';
   };
   export type public_Chunk = {
+    accessGroup: CodecTypes['pg/text@1']['output'];
     content: CodecTypes['pg/text@1']['output'];
+    contentType: CodecTypes['pg/text@1']['output'];
     createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
     embedding: Vector<1024>;
+    flagged: CodecTypes['pg/text@1']['output'] | null;
     id: CodecTypes['pg/uuid@1']['output'];
+    page: CodecTypes['pg/int4@1']['output'] | null;
     position: CodecTypes['pg/int4@1']['output'];
+    section: CodecTypes['pg/text@1']['output'] | null;
     sourceId: CodecTypes['pg/uuid@1']['output'];
     tokenCount: CodecTypes['pg/int4@1']['output'];
     workspaceId: CodecTypes['pg/uuid@1']['output'];
@@ -1076,14 +1113,17 @@ export namespace Models {
     readonly [RelationKeys]?: 'agentTurns' | 'aiReplies' | 'conversation' | 'member' | 'workspace';
   };
   export type public_Source = {
+    accessGroup: CodecTypes['pg/text@1']['output'];
     chunkCount: CodecTypes['pg/int4@1']['output'];
     createdAt: CodecTypes['pg/timestamptz-temporal@1']['output'];
     error: CodecTypes['pg/text@1']['output'] | null;
     id: CodecTypes['pg/uuid@1']['output'];
+    indexVersion: CodecTypes['pg/text@1']['output'] | null;
     ingestedEtag: CodecTypes['pg/text@1']['output'] | null;
     kind: 'file' | 'text';
     mimeType: CodecTypes['pg/text@1']['output'] | null;
     name: CodecTypes['pg/text@1']['output'];
+    notes: ReadonlyArray<CodecTypes['pg/text@1']['output']>;
     revision: CodecTypes['pg/int4@1']['output'];
     size: CodecTypes['pg/int4@1']['output'];
     status: 'uploaded' | 'processing' | 'ready' | 'failed';
@@ -1509,10 +1549,28 @@ type ContractBase = Omit<
             };
             readonly chunks: {
               columns: {
+                readonly access_group: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', 'everyone'>;
+                  };
+                };
                 readonly content: {
                   readonly nativeType: 'text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
+                };
+                readonly content_type: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', 'text'>;
+                  };
                 };
                 readonly created_at: {
                   readonly nativeType: 'timestamptz';
@@ -1526,15 +1584,30 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly typeParams: { readonly length: 1024 };
                 };
+                readonly flagged: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
                 readonly id: {
                   readonly nativeType: 'uuid';
                   readonly codecId: 'pg/uuid@1';
                   readonly nullable: false;
                 };
+                readonly page: {
+                  readonly nativeType: 'int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: true;
+                };
                 readonly position: {
                   readonly nativeType: 'int4';
                   readonly codecId: 'pg/int4@1';
                   readonly nullable: false;
+                };
+                readonly section: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                 };
                 readonly source_id: {
                   readonly nativeType: 'uuid';
@@ -2056,6 +2129,15 @@ type ContractBase = Omit<
             };
             readonly sources: {
               columns: {
+                readonly access_group: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', 'everyone'>;
+                  };
+                };
                 readonly chunk_count: {
                   readonly nativeType: 'int4';
                   readonly codecId: 'pg/int4@1';
@@ -2081,6 +2163,11 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/uuid@1';
                   readonly nullable: false;
                 };
+                readonly index_version: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                };
                 readonly ingested_etag: {
                   readonly nativeType: 'text';
                   readonly codecId: 'pg/text@1';
@@ -2100,6 +2187,15 @@ type ContractBase = Omit<
                   readonly nativeType: 'text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
+                };
+                readonly notes: {
+                  readonly nativeType: 'text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', readonly []>;
+                  };
                 };
                 readonly revision: {
                   readonly nativeType: 'int4';
@@ -2826,7 +2922,15 @@ type ContractBase = Omit<
           };
           readonly Chunk: {
             readonly fields: {
+              readonly accessGroup: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly content: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly contentType: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
@@ -2845,13 +2949,25 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly length: 1024 };
                 };
               };
+              readonly flagged: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly id: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
+              readonly page: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
               readonly position: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly section: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly sourceId: {
                 readonly nullable: false;
@@ -2896,11 +3012,16 @@ type ContractBase = Omit<
               readonly table: 'chunks';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly accessGroup: { readonly column: 'access_group' };
                 readonly content: { readonly column: 'content' };
+                readonly contentType: { readonly column: 'content_type' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly embedding: { readonly column: 'embedding' };
+                readonly flagged: { readonly column: 'flagged' };
                 readonly id: { readonly column: 'id' };
+                readonly page: { readonly column: 'page' };
                 readonly position: { readonly column: 'position' };
+                readonly section: { readonly column: 'section' };
                 readonly sourceId: { readonly column: 'source_id' };
                 readonly tokenCount: { readonly column: 'token_count' };
                 readonly workspaceId: { readonly column: 'workspace_id' };
@@ -3384,6 +3505,10 @@ type ContractBase = Omit<
           };
           readonly Source: {
             readonly fields: {
+              readonly accessGroup: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly chunkCount: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
@@ -3403,6 +3528,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
+              readonly indexVersion: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly ingestedEtag: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -3418,6 +3547,11 @@ type ContractBase = Omit<
               readonly name: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly notes: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+                readonly many: true;
               };
               readonly revision: {
                 readonly nullable: false;
@@ -3480,14 +3614,17 @@ type ContractBase = Omit<
               readonly table: 'sources';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly accessGroup: { readonly column: 'access_group' };
                 readonly chunkCount: { readonly column: 'chunk_count' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly error: { readonly column: 'error' };
                 readonly id: { readonly column: 'id' };
+                readonly indexVersion: { readonly column: 'index_version' };
                 readonly ingestedEtag: { readonly column: 'ingested_etag' };
                 readonly kind: { readonly column: 'kind' };
                 readonly mimeType: { readonly column: 'mime_type' };
                 readonly name: { readonly column: 'name' };
+                readonly notes: { readonly column: 'notes' };
                 readonly revision: { readonly column: 'revision' };
                 readonly size: { readonly column: 'size' };
                 readonly status: { readonly column: 'status' };
