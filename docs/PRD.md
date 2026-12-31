@@ -27,6 +27,8 @@ The main idea is **an AI agent that knows its limits**. Every message is classif
 - **Metered AI replies.** The visitor-facing agent's answers are the metered feature. Free has a monthly maximum of AI replies, as a hard cap. Pro includes an amount and bills each extra reply, with no cap. One completed answer is one unit of usage. At the cap, the agent hands off to a person.
 - **AI reply suggestions.** A member can ask for a drafted reply in the composer. It's an unmetered feature that only Pro includes.
 
+> **AI, updated December 31, 2026.** The agent, file reading, drafts and suggested questions now run in the project's own RAG service, and [`RAG-PLAN.md`](RAG-PLAN.md) wins wherever this document describes AI steps, models, file types or thresholds. The agent answers all of a question or hands off, reads more file types (K-1), and can show visitors its sources.
+
 Everything else in the stack stays as in v1 (Neon for Postgres, object storage, functions, and the AI gateway; PartyKit for real time). v2 starts from a fresh database. No v1 data or Neon Auth users are migrated.
 
 ---

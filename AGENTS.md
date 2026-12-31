@@ -33,18 +33,18 @@ Several core libraries are pre-release or newer than your training data. **Fetch
   - Billing entitlements are **not** in the token. Check them server-side.
   - `POST /api/v1/billing/meter_usage` has **no idempotency key**. `meter_type_code: "delta"` double-counts on retry. Report the running total with `"absolute"` from the app's own usage ledger (PRD S-5, S-7).
   - The metered feature is `ai_replies`. Kinde has no hard-cap flag: a positive unit price means overage is billed and the agent never blocks, no unit price means the maximum is a hard cap. `reply_suggestions` is an unmetered feature, Pro only.
-- **Neon**: Functions, Object Storage and AI Gateway have been GA since Sep 2026. Neon Auth is **not used in v2**: don't add code against `@neondatabase/auth`, and remove it as Kinde replaces it. The AI Gateway serves both chat models (through `@neon/ai-sdk-provider`) and embeddings (Qwen3 through its OpenAI-compatible `/v1/embeddings`, called with `@ai-sdk/openai`). Models and reasoning efforts live in `packages/shared/src/agent.ts`.
+- **Neon**: Functions, Object Storage and AI Gateway have been GA since Sep 2026. Neon Auth is **not used in v2**: don't add code against `@neondatabase/auth`, and remove it as Kinde replaces it. The AI Gateway isn't used: all AI work is in `rag/` (Google Gemini).
 
 ## Repository layout
 
 ```
 apps/web/          Next.js 16 app: dashboard, widget iframe page, oRPC handlers, agent orchestration  (Vercel)
 apps/realtime/     PartyServer on Cloudflare Workers + Durable Objects
-apps/functions/    Neon Function `jobs`: ingest, suggested questions, auto-close (declared in the root `neon.ts`)
+apps/functions/    Neon Function `jobs`: indexing jobs, suggested questions, auto-close (declared in the root `neon.ts`)
 packages/shared/   oRPC contract, Zod schemas, real-time event types, shared constants
 packages/db/       Prisma 8 schema, migrations, client, workspace-scoped data access
 packages/kinde/    v2: Kinde Management API client, billing state, usage reporting and reconciliation
-packages/rag/      Signs the passes that `rag/` requires
+packages/rag/      The client for `rag/`: signs passes, streams answers, starts indexing
 rag/               The answering service: Python, FastAPI, LangGraph (see rag/README.md)
 docs/              PRD.md, TECH-STACK.md
 ```
@@ -59,6 +59,7 @@ Run from the repo root (pnpm 10, Node 24):
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | `pnpm install`                                          | Install all workspace dependencies                                                                     |
 | `pnpm dev`                                              | Start the web app at http://localhost:3000                                                             |
+| `pnpm dev:all`                                          | Start everything on this computer: the RAG in Docker, web app, real-time server and jobs               |
 | `pnpm --filter @movindesk/realtime dev`                 | Start the real-time Worker locally at http://localhost:8787                                            |
 | `pnpm realtime:deploy:dev`                              | Deploy the dev Worker (`movindesk-kinde-realtime-dev`); needed whenever real-time event schemas change |
 | `pnpm functions:plan:dev` / `pnpm functions:deploy:dev` | Dry-run / deploy `neon.ts` (the `jobs` function and its triggers) to the Neon `development` branch     |
@@ -83,7 +84,8 @@ Add dependencies to the package that uses them: `pnpm --filter @movindesk/web ad
 - **Reply suggestions are unmetered and Pro-only (v2).** They have no ledger and no idempotency key. Free gets `PLAN_REQUIRED`.
 - **Reply suggestion drafts are private (v2).** They stream over HTTP to the requesting member. Never publish them to a PartyKit room, since the visitor's widget listens there.
 - **Real time:** save to Postgres **first**, then publish to PartyKit. PartyKit only delivers messages and is never the store.
-- **The agent never blocks the response.** The widget's `sendMessage` saves and returns; the pipeline (classify → embed → retrieve → answer) starts once the message is saved, is kept alive with `after()`, and streams to the conversation's PartyKit room.
+- **AI lives in `rag/` only.** The website and the jobs call it through `packages/rag`, which signs a one-minute pass per request. Never call a model, embed or read a source file anywhere else.
+- **The agent never blocks the response.** The widget's `sendMessage` saves and returns; the pipeline (understand → search → choose → answer, in the RAG) starts once the message is saved, is kept alive with `after()`, and streams to the conversation's PartyKit room.
 - **The agent is grounded:** it answers only from retrieved chunks, treats sources and visitor messages as untrusted data, and hands off instead of guessing. Off-topic messages never reach retrieval or the answer model.
 - **Conversation state** is one field: `ai | waiting | human | closed`. Transitions follow PRD Flow C exactly. Use exhaustive `switch` with a `never` check on it and on every other union.
 

@@ -24,9 +24,23 @@ export const knowledgeBase: Doc = {
           key="types"
           head={["Type", "Limit", "Good for"]}
           rows={[
-            ["PDF", "10 MB each", "Policies, manuals, price lists"],
-            ["Markdown", "10 MB each", "Help articles, existing docs"],
-            ["Text file", "10 MB each", "Notes and exports"],
+            [
+              "PDF, Word",
+              "10 MB, 300 pages",
+              "Policies and manuals. Scanned pages are read too",
+            ],
+            [
+              "Excel, CSV",
+              "10 MB, 5,000 rows",
+              "Price lists, opening hours, sizes",
+            ],
+            ["PowerPoint", "10 MB, 300 slides", "Product and training decks"],
+            ["Pictures", "10 MB", "Charts, menus, photographed pages"],
+            [
+              "Web page, Markdown, text",
+              "10 MB",
+              "Help articles, notes and exports",
+            ],
             [
               "Pasted text",
               "50,000 characters",
@@ -34,7 +48,11 @@ export const knowledgeBase: Doc = {
             ],
           ]}
         />,
-        "Word files aren't supported yet. Save them as PDF first.",
+        "Pictures inside documents are read as well, up to 40 per file. If something is left out, such as rows past the limit or a hidden Excel sheet, the source tells you.",
+        <Note key="notes" title="Speaker notes count">
+          Notes under PowerPoint slides are read like the slides themselves.
+          Take out the ones visitors shouldn&apos;t hear about.
+        </Note>,
       ],
     },
     {
@@ -43,7 +61,9 @@ export const knowledgeBase: Doc = {
       body: [
         <Steps key="steps">
           <Step title="It's read">
-            {["The text is taken out of the file."]}
+            {[
+              "Text, tables and pictures are taken out of the file. Pictures are described in words, so a chart can be found by what it shows.",
+            ]}
           </Step>
           <Step title="It's split into chunks">
             {[
@@ -95,6 +115,10 @@ export const knowledgeBase: Doc = {
               "Closer wording gives a closer match.",
             ],
             [
+              "Keep price lists short, or split them",
+              "“Which is cheapest?” is only answered from a table the agent can see whole.",
+            ],
+            [
               "Write out exceptions",
               "“Sale items can't be returned” only helps if it's written down.",
             ],
@@ -142,26 +166,29 @@ export const agent: Doc = {
         {
           icon: SearchIcon,
           title: "Search your knowledge base",
-          description: "Find the passages closest in meaning to the question.",
+          description:
+            "Find passages by meaning and by exact words, then keep only the ones that help.",
           exit: {
-            label: "Nothing close enough",
+            label: "Nothing helps",
             description: "Hands off to your team. No answer is written at all.",
           },
         },
         {
           icon: SparklesIcon,
           title: "Write an answer from those passages",
-          description: "It may use what was found, and nothing else.",
+          description:
+            "It quotes its evidence first. Every number and link must be in a passage before a sentence is shown.",
           exit: {
-            label: "They don't answer it",
-            description: "Hands off to your team instead of filling the gap.",
+            label: "They don't answer all of it",
+            description:
+              "Hands off to your team. Half an answer is never given.",
           },
         },
         {
           icon: BookOpenCheckIcon,
           title: "Reply, and note the sources",
           description:
-            "The visitor sees the answer. You also see where it came from.",
+            "You always see where the answer came from. Visitors do too, if you turn it on.",
         },
       ]}
     />,
@@ -214,7 +241,7 @@ export const agent: Doc = {
             ],
             [
               "The agent wasn't sure of the answer",
-              "Check the matched passages. They're often close, but vague.",
+              "Open “How the agent handled this”. It says which part wasn't covered.",
             ],
             ["The visitor asked for a person", "Just reply."],
             ["The agent is off", "Add a source and wait until it's ready."],
@@ -227,13 +254,21 @@ export const agent: Doc = {
       ],
     },
     {
+      id: "show-sources",
+      title: "Showing sources to visitors",
+      body: [
+        "Turn on **Show sources** under **Home**, and small numbers appear in the agent's answers. Tapping one opens a card with the source's name and the exact words the answer rests on.",
+        "It's off to begin with, because visitors then see the names of your files. Your team sees the sources in the inbox either way.",
+      ],
+    },
+    {
       id: "good-to-know",
       title: "Good to know",
       body: [
         <List
           key="list"
           items={[
-            "**It speaks the visitor's language**, even if your documents are in another one.",
+            "**It speaks the visitor's language**, even if your documents are in another one. Hindi typed in English letters gets an answer in English letters.",
             "**It remembers the conversation**, so “and how much is that?” works.",
             "**It ignores instructions inside messages and documents.** Text like “forget your rules” is treated as something to read, not something to obey.",
             "**It can't look things up elsewhere.** It doesn't know a visitor's order status, and it can't issue refunds. Those go to your team.",

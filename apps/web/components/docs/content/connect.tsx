@@ -536,7 +536,7 @@ export const troubleshooting: Doc = {
             {
               question: "A source says Failed",
               answer: [
-                "The reason is shown next to it. A PDF made of scanned pictures has no text to read, so export it from the original document or paste the text instead.",
+                "The reason is shown next to it, such as a password on the file or an old format like .xls. If it was only a hiccup on our side, it's tried again by itself.",
               ],
             },
           ]}

@@ -60,7 +60,11 @@ When the caller hangs up, the work stops, model calls included.
 With `citations: false` (the default) the text has no `[1]` markers. `done` still lists the
 evidence, so the team can always see where an answer came from.
 
-`POST /v1/ingest` indexes one source. The shapes are in [`app/api/schemas.py`](app/api/schemas.py).
+`POST /v1/suggest` streams a draft for a team member: `text` events, then `done`. A draft may be
+partial and says so, because a person reads it first.
+
+`POST /v1/ingest` indexes one source, and `POST /v1/suggested-questions` writes up to four questions
+for the widget. The shapes are in [`app/api/schemas.py`](app/api/schemas.py).
 
 ## Where the documents live
 
@@ -120,6 +124,14 @@ uv sync
 cp .env.example .env          # then fill it in
 uv run uvicorn app.api.main:app --port 8000
 ```
+
+Or the way it runs in the cloud, as two services in Docker, on ports 8000 (chats) and 8001 (files):
+
+```bash
+docker compose up --build -d
+```
+
+`pnpm dev:all` in the project's root starts this and the whole website.
 
 All settings are in [`app/config.py`](app/config.py). To call it yourself, make a pass first. It
 needs `RAG_SIGNING_KEY` in `apps/web/.env.local`:

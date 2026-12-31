@@ -151,7 +151,7 @@ export const steps = {
   items: [
     {
       title: "Add what you know",
-      body: "Upload PDFs, Markdown and text files, or paste text in. The agent answers from these sources and nothing else, and suggests first questions from them.",
+      body: "Upload PDFs, Word, Excel, PowerPoint or pictures, or paste text in. The agent answers from these sources and nothing else, and suggests first questions from them.",
     },
     {
       title: "Make it yours",
@@ -197,10 +197,10 @@ export const team = {
   },
   trace: {
     title: "See why it said that",
-    body: "Open any visitor message to see how the agent read it, what it found, and how close each match was.",
+    body: "Open any visitor message to see how the agent read it, what it found, and which words it quoted.",
     matches: [
-      { name: "returns-policy.pdf", score: 0.82, used: true },
-      { name: "lamp-care.md", score: 0.31, used: false },
+      { name: "returns-policy.pdf", score: 0.9, used: true },
+      { name: "lamp-care.md", score: 0.5, used: false },
     ],
   },
 };
@@ -253,12 +253,12 @@ export const questions = {
     {
       question: "Where do its answers come from?",
       answer:
-        "Only from the sources you add to your knowledge base. In your inbox, each answer lists the sources it used, so you can check it.",
+        "Only from the sources you add to your knowledge base. In your inbox, each answer lists the sources it used, so you can check it. You can show them to visitors too.",
     },
     {
       question: "What can I add to the knowledge base?",
       answer:
-        "PDF, Markdown and text files up to 10 MB each, or text you paste in. Delete a source and the agent stops using it right away.",
+        "PDF, Word, Excel, PowerPoint, CSV, web pages, text and pictures up to 10 MB each, or text you paste in. Scanned pages and charts are read too. Delete a source and the agent stops using it right away.",
     },
     {
       question: "Can visitors ask for a person?",

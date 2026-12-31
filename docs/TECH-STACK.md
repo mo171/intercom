@@ -11,27 +11,27 @@
 
 ## 1. Overview
 
-| Layer                              | Choice                                                                                                           |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| App framework (frontend + backend) | Next.js 16, App Router, no `src/` directory                                                                      |
-| Language                           | TypeScript, strict mode                                                                                          |
-| UI                                 | Tailwind CSS + shadcn/ui                                                                                         |
-| Forms and validation               | React Hook Form + Zod                                                                                            |
-| API                                | oRPC v2 (beta), contract-first, served as both RPC and OpenAPI                                                   |
-| Data fetching and mutations        | TanStack Query (via `@orpc/tanstack-query`), prefetched in server components                                     |
-| Database access                    | Prisma 8 (release candidate), server-side only                                                                   |
-| Database                           | Neon Postgres + pgvector                                                                                         |
-| Auth                               | ~~Neon Auth (Managed Better Auth)~~ v2: Kinde (`@kinde-oss/kinde-auth-nextjs`, Management API)                   |
-| Billing                            | v2: Kinde Billing (plans, metered AI reply usage, self-serve portal, webhooks), shared through `packages/kinde`  |
-| Real time                          | PartyKit, now Cloudflare PartyServer (`partyserver` + `partysocket`)                                             |
-| AI                                 | Vercel AI SDK 7 + Neon AI Gateway (`@neon/ai-sdk-provider` for chat, Qwen3 embeddings)                           |
-| Background work                    | Neon Functions (storage trigger + schedule trigger)                                                              |
-| File storage                       | Neon Object Storage                                                                                              |
-| Markdown rendering                 | Streamdown                                                                                                       |
-| Avatars                            | DiceBear                                                                                                         |
-| Hosting                            | Vercel (web app), Cloudflare (real-time), Neon (database, functions, storage, AI gateway), Kinde (auth, billing) |
-| Package manager and repo           | pnpm workspaces (no Turborepo)                                                                                   |
-| Linting and formatting             | ESLint (flat config) + Prettier                                                                                  |
+| Layer                              | Choice                                                                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App framework (frontend + backend) | Next.js 16, App Router, no `src/` directory                                                                                                       |
+| Language                           | TypeScript, strict mode                                                                                                                           |
+| UI                                 | Tailwind CSS + shadcn/ui                                                                                                                          |
+| Forms and validation               | React Hook Form + Zod                                                                                                                             |
+| API                                | oRPC v2 (beta), contract-first, served as both RPC and OpenAPI                                                                                    |
+| Data fetching and mutations        | TanStack Query (via `@orpc/tanstack-query`), prefetched in server components                                                                      |
+| Database access                    | Prisma 8 (release candidate), server-side only                                                                                                    |
+| Database                           | Neon Postgres + pgvector                                                                                                                          |
+| Auth                               | ~~Neon Auth (Managed Better Auth)~~ v2: Kinde (`@kinde-oss/kinde-auth-nextjs`, Management API)                                                    |
+| Billing                            | v2: Kinde Billing (plans, metered AI reply usage, self-serve portal, webhooks), shared through `packages/kinde`                                   |
+| Real time                          | PartyKit, now Cloudflare PartyServer (`partyserver` + `partysocket`)                                                                              |
+| AI                                 | Python service `rag/`: FastAPI, LangChain, LangGraph, Google Gemini (section 8)                                                                   |
+| Background work                    | Neon Functions (storage trigger + schedule trigger)                                                                                               |
+| File storage                       | Neon Object Storage                                                                                                                               |
+| Markdown rendering                 | Streamdown                                                                                                                                        |
+| Avatars                            | DiceBear                                                                                                                                          |
+| Hosting                            | Vercel (web app), Cloudflare (real-time), Neon (database, functions, storage), Kinde (auth, billing), Docker for the RAG (Google Cloud Run later) |
+| Package manager and repo           | pnpm workspaces (no Turborepo)                                                                                                                    |
+| Linting and formatting             | ESLint (flat config) + Prettier                                                                                                                   |
 
 **Explicitly not used:** Neon Data API, row-level security (except for the RAG's database user), server actions, Drizzle, Biome, Turborepo, LangChain (except in `rag/`, where LangChain and LangGraph are the core), Vercel or Neon WebSockets, client-side database access.
 
@@ -190,33 +190,11 @@ Errors map to HTTP statuses in `ERROR_STATUS` (`packages/shared/src/contract.ts`
 
 ## 8. AI
 
-- **Vercel AI SDK 7** (`ai@7`) for every model call: classification (structured output), answers (streaming, image input), and suggested-question generation.
-- **Neon AI Gateway** for every model call. Needs a Launch or Scale plan. Chat models go through `@neon/ai-sdk-provider` (`createNeon({ baseURL, apiKey })`; OpenAI models use the Responses API). Embeddings go through the gateway's OpenAI-compatible `/v1/embeddings` with `@ai-sdk/openai` 3.x (`createOpenAI({ baseURL: "<gateway>/v1" })`), because the Neon provider has no embedding models. One account limit of 200k tokens per minute covers both.
-- **Models** (`packages/shared/src/agent.ts`). Every call pins its reasoning effort with `providerOptions.openai.reasoningEffort`, because the default is slow:
-
-  | Use                                               | Model                                                        | Effort   |
-  | ------------------------------------------------- | ------------------------------------------------------------ | -------- |
-  | Classifier (`Output.object` with the four labels) | `gpt-5-4-nano`                                               | `none`   |
-  | Off-topic refusals and small talk                 | `gpt-5-4-nano`                                               | `none`   |
-  | Answers (streamed, with a `cannot_answer` tool)   | `gpt-5-6-terra`                                              | `none`   |
-  | Suggested questions                               | `gpt-5-6-terra`                                              | `medium` |
-  | Embeddings (chunks and queries)                   | `qwen3-embedding-0-6b`, 1024 dimensions, unit length, cosine | n/a      |
-
-  Queries get Qwen's instruction prefix; chunks don't. No Gemini: through the Neon provider it goes via Chat Completions without structured output. Image input (AI-6) is deferred with attachments.
-
-- **Retrieval tuning:** top 5 chunks; the best must reach cosine similarity 0.5 or the question hands off with `no_relevant_knowledge`; once it does, the others at 0.4 or more join it as context. The last 10 visitor, agent and member messages go along as history, and follow-ups of six words or fewer are embedded both alone and together with the previous visitor question, keeping whichever retrieves the better match. Search selects the workspace's chunks first (a materialized CTE), then ranks them.
-- **"Can't answer":** the answer model calls the `cannot_answer` tool instead of writing text, which hands off with `low_confidence`. Nothing is published until 40 characters have arrived, so a tool call after a short lead-in is never seen; anything streamed before a later tool call is dropped (`agent.done`) and never saved.
-- **Untrusted data:** each history message is its own `<message from="visitor|agent|team_member">` block with the author outside the body, and data can't open or close a block, so a visitor can't forge team member lines.
-- **Streaming:** each `agent.chunk` carries the whole reply so far, batched (one publish in flight, at least 60 ms apart), so a client that joins mid-stream catches up. On success the reply is saved first and published as `message.created` with the streamed id, then `agent.done`; a discarded turn only publishes `agent.done`. The agent writes only while the conversation is `ai` and the visitor message it answers is still the conversation's newest message (`last_message_at`; checked before and every 300 ms during streaming, and again in the guarded save), so a take-over, hand-back or newer visitor message wins.
-- **AI replies (v2).** In the pipeline, right after retrieval finds relevant chunks and before the answer model, `checkAiReplyAllowance` decides (section 6, Kinde Billing). Denied: `handoff("ai_reply_limit")`, the same widget copy as `low_confidence`. Allowed: `claimAiReply` (`packages/db/src/ai-replies.ts`) runs `INSERT ... ON CONFLICT (workspace_id, message_id) DO NOTHING` to claim a `pending` row keyed by the visitor message id. Only a `claimed` result calls the model. A `succeeded` message is never claimed again, and a `failed` row, or a `pending` one older than 5 minutes (its run died), moves back to `pending`. The row becomes `succeeded` only when the answer completes, and `failed` on abort, timeout, or provider error. A decline, small talk, handoff, or `cannot_answer` never counts. After `succeeded`, `reportAiReplyUsageSafely` reports the total (never inside the stream loop). Each row records the model, tokens, latency, and error (PRD S-10).
-- **Reply suggestions (v2, milestone 9).** Contract `inbox.suggestReply` (`POST /conversations/{conversationId}/reply-suggestions`, input `conversationId`). Its output is an **oRPC event iterator** (`eventIterator(replySuggestionEventSchema)`), served by the existing `RPCHandler` and `OpenAPIHandler` as server-sent events, so the draft streams **over HTTP to the requesting member only**. It never goes through PartyKit, because the visitor's widget listens there. Events are `{ type: "delta", text }` while the model writes and one `{ type: "done", body, replayed }` at the end.
-  - **Order:** authenticated, member, `suggestions:create`, conversation belongs to the workspace and is open, entitlement, model. Every check before the claim runs before the response starts, so its error is a normal typed error with its HTTP status, and nothing is written.
-  - **Context** (`apps/web/lib/agent/reply-suggestion.ts`): the last 10 messages (`AGENT_HISTORY_MESSAGES`) plus `retrieveKnowledge` for the latest visitor message (with the previous one for short follow-ups), in the same `<conversation>` and `<knowledge_base>` blocks as the agent, so `neutralize` and the untrusted-data and sender rules apply unchanged. The relevant chunks go to the answer model (`AGENT_MODELS.answer`). There's no `cannot_answer` tool: when no chunk is relevant the block says so, and the draft says plainly that the member doesn't have that information. The draft is written as the member's own reply, in the language of the visitor's latest message.
-  - **Unmetered:** reply suggestions have no ledger, idempotency key, or usage report. The only entitlement is `reply_suggestions` (Pro). Abort, timeout, provider error, or empty output ends the stream with an error and costs nothing (PRD RS-6).
-  - **Composer** (`components/inbox/composer.tsx`, `use-reply-suggestion.ts`): **Suggest reply** shows for members with `suggestions:create` (from `member.getCurrent`) and is disabled in closed conversations. A dropped connection is retried up to twice. The draft streams into the textarea, read-only until it finishes, and **Stop** cancels it. A cancelled or failed suggestion restores the draft it started from, because suggestions aren't counted. `PLAN_REQUIRED` shows an upgrade message that links to the Billing page to members with `billing:manage`, and "Ask your workspace owner to upgrade" to everyone else.
-- **Execution:** the widget's `sendMessage` procedure saves the message and returns right away. The agent pipeline (classify, embed, retrieve, answer) starts as soon as the message is saved and is handed to Next.js's `after()`, within the 300-second `maxDuration` of the oRPC routes, and streams text chunks to the conversation's PartyKit room. The final message is saved to Postgres when streaming finishes. Every turn writes one `agent_turns` row (AI-11).
-
----
+- **All AI work happens in `rag/`**, one Docker image run as two services: `answer` (`/v1/answer`, `/v1/suggest`) and `ingest` (`/v1/ingest`, `/v1/suggested-questions`). The website and the `jobs` function call it through `packages/rag` (`@movindesk/rag`), which signs a pass for every request. They hold no AI keys. The design is in [`RAG-PLAN.md`](RAG-PLAN.md).
+- **Models** (Google AI Studio, free tier): `gemini-3.1-flash-lite` for every step and for pictures, `gemini-embedding-2` at 1,024 dimensions. `BACKUP_MODELS` (`gemini-3.5-flash-lite`, then `gemini-3.8-flash`) take a call when the first is over its limit or down.
+- **The website keeps** conversation states, live streaming, take-overs and the AI reply count (`apps/web/lib/agent/run-turn.ts`). `done` has the last word: when it says `handoff`, text already streamed is taken back. Any failure hands off.
+- **Citations** are saved with every answer in `messages.citations`. Visitors get them only while `workspaces.show_citations` is on; the mapper picks the fields, so ids never reach the widget.
+- **Prompts** are versioned files in `rag/prompts/`. A change is a new version; the old file stays.
 
 ## 9. Background work: Neon Functions
 
@@ -238,7 +216,8 @@ Routes answer `202` and work in `waitUntil`. Triggers are at-least-once, so inge
 | Suggested questions | After any knowledge base change                                                 | Regenerate the workspace's four suggested questions                                   |
 | Auto-close          | Schedule trigger, hourly                                                        | Close open conversations with no messages for 24 hours, and publish the closed notice |
 
-- **PDF parsing:** `unpdf`. Markdown and TXT are read as-is.
+- **Reading files** happens in the RAG, not here. The job calls `/v1/ingest`, answers `503` when the failure is a passing one so Neon delivers the event again, and then has the suggested questions rewritten.
+- **On your own computer** (`pnpm dev:all`) the jobs run at `localhost:8788`, where Neon's storage trigger can't reach them. The web app then sends the same event itself, and files go under `local/`, which the deployed trigger doesn't watch.
 - **Chunking:** a small custom splitter (by headings, then paragraphs, then sentences; about 800 tokens, estimated as characters ÷ 3.5, with about 100 tokens of overlap; each chunk starts with its heading path). No LangChain.
 - **Failures** keep the previous version answering: a source that already has chunks stays `ready` with the readable reason in `error`; one without becomes `failed`. The hourly schedule also sweeps sources stuck in `uploaded` or `processing` for 15 minutes the same way, and an uploaded file whose source no longer exists is deleted.
 - **DOCX** is deferred (PRD K-7).

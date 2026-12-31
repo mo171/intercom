@@ -132,8 +132,8 @@ export function Team() {
                   <span className="truncate">{match.name}</span>
                 </span>
                 <span className="text-sm tabular-nums">
-                  {match.score.toFixed(2)},{" "}
-                  {match.used ? "used" : "too far off"}
+                  {Math.round(match.score * 10)}/10,{" "}
+                  {match.used ? "quoted" : "read"}
                 </span>
                 <Progress
                   value={match.score * 100}

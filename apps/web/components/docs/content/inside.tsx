@@ -138,7 +138,7 @@ export const architecture: Doc = {
           </Step>
           <Step title="The agent works through its steps">
             {[
-              "It sorts the message, searches, checks your plan, and only then writes. [Each step can stop the next one](/docs/agent).",
+              "It sorts the message, searches, keeps the passages that help, and only then writes. [Each step can stop the next one](/docs/agent).",
             ]}
           </Step>
           <Step title="The answer streams to both sides">
@@ -164,7 +164,7 @@ export const architecture: Doc = {
               "Off-topic messages never reach your documents.",
             ],
             [
-              "Handing off when the match is weak",
+              "Handing off unless all of it is covered",
               "Asking the AI to do its best",
               "A gap in your docs becomes a conversation, not a made-up answer.",
             ],
@@ -196,7 +196,8 @@ export const architecture: Doc = {
           key="list"
           items={[
             "**Every read and write names a workspace**, and it always comes from the signed-in session or the visitor's token. A request can't choose another one.",
-            "**Searches are limited to your sources.** Another business's documents are never candidates for your answers.",
+            "**The agent runs as its own service.** Each request carries a signed pass for one workspace that expires after a minute.",
+            "**The database checks it a second time.** The agent's database user only sees rows of the workspace it was called for, even if our code forgot to ask.",
             "**Three checks guard each dashboard action**, in order: who are you, are you allowed to do this, and does your plan include it.",
           ]}
         />,
