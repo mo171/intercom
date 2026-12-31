@@ -63,6 +63,7 @@ Run from the repo root (pnpm 10, Node 24):
 | `pnpm --filter @movindesk/realtime dev`                 | Start the real-time Worker locally at http://localhost:8787                                            |
 | `pnpm realtime:deploy:dev`                              | Deploy the dev Worker (`movindesk-kinde-realtime-dev`); needed whenever real-time event schemas change |
 | `pnpm functions:plan:dev` / `pnpm functions:deploy:dev` | Dry-run / deploy `neon.ts` (the `jobs` function and its triggers) to the Neon `development` branch     |
+| `pnpm preview`                                          | Production build and server on this computer. Judge speed here, never in `pnpm dev`                    |
 | `pnpm build`                                            | Production build of the web app                                                                        |
 | `pnpm typecheck`                                        | Type check every package                                                                               |
 | `pnpm lint`                                             | ESLint every package                                                                                   |

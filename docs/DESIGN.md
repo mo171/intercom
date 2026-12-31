@@ -70,11 +70,11 @@ The standard shadcn `neutral` set (`background`, `foreground`, `primary`, `secon
 
 ## 4. Typography
 
-| Role        | Family                 | Loaded via                                              | Tailwind              |
-| ----------- | ---------------------- | ------------------------------------------------------- | --------------------- |
-| UI and body | **Geist** (Geist Sans) | `next/font/google` in `app/layout.tsx` → `--font-sans`  | `font-sans` (default) |
-| Display     | **Geist Pixel**        | `next/font/google` in `app/layout.tsx` → `--font-pixel` | `font-display`        |
-| Code        | Geist Mono             | `next/font/google` → `--font-geist-mono`                | `font-mono`           |
+| Role        | Family                 | Loaded via                                             | Tailwind              |
+| ----------- | ---------------------- | ------------------------------------------------------ | --------------------- |
+| UI and body | **Geist** (Geist Sans) | `next/font/google` in `app/layout.tsx` → `--font-sans` | `font-sans` (default) |
+| Display     | **Geist Pixel**        | `next/font/local`, `app/fonts/` → `--font-pixel`       | `font-display`        |
+| Code        | Geist Mono             | `next/font/google` → `--font-geist-mono`               | `font-mono`           |
 
 ### Scale (marketing)
 
@@ -149,15 +149,24 @@ All animations are Tailwind theme tokens (`--animate-*` with `@keyframes` inside
 | `animate-headline`   | Fade in from 14px below                       | 0.85s    | Auth headline lines  |
 | `animate-overlay-in` | Fade in                                       | 0.28s    | Mobile menu backdrop |
 | `animate-menu-in`    | Fade in from 12px above, scale 0.97           | 0.38s    | Mobile menu sheet    |
-| `animate-link-in`    | Fade in from 8px below                        | 0.4s     | Mobile menu links    |
 
-**Choreography.** The landing page loads with one calm fade: hero and stats together (`animate-appear`, 1.1s, rising 8px), while the video fades in over 1s once it has a frame. The header doesn't animate, and its columns are sized so nothing moves when the account buttons appear. No count-ups, blur or overshoot. The auth pages keep their short stagger.
+**Choreography.** The landing page shows once it's complete. A black curtain with the logo (`PageCurtain`) covers it until the video's first frame, the fonts and the header are there, then fades once in 0.45s. Nothing below it animates in: a section that fades up while someone scrolls to it reads as a flicker. No count-ups, blur, loops or overshoot. The auth pages keep their short stagger.
 
 **Rules**
 
 - Every animated element also gets `motion-reduce:animate-none`, which shows its final state.
 - Animate `opacity`, `transform`, and `filter` only. Hover lifts use the separate `translate`/`scale` properties so they don't fight the entrance keyframes.
 - Hover feedback is small: a 1–2px lift, a 2–4% scale, or an opacity change.
+
+### Keeping scrolling clean
+
+A fast scroll shows the bare page wherever the browser hasn't painted yet, so anything on a public page has to be cheap to paint.
+
+- Pictures load with the page (`loading="eager"`, low priority), never halfway down it, and come in the size they're shown at.
+- No blend modes, and no rounded clipping around a whole page. Bake the result into the picture instead.
+- No generated SVG avatars: they run blur filters on every paint. `pnpm avatars:landing` draws them once as small pictures.
+- Shadows stay under a 24px blur. The background video rests while it's off screen.
+- The background video is in `public/media` and cached for a year, so a new one needs a new file name.
 
 ### Moving between pages
 
@@ -178,6 +187,18 @@ The dashboard is used all day, so its motion is quick, quiet and only where some
 - Only things that appear after the page loaded animate (`useArrivals` in `lib/use-arrivals.ts`). Loading a page, opening a conversation or switching an inbox filter shows everything at once.
 - Never animate keyboard-driven or very frequent actions: sending with Ctrl+Enter, switching sidebar pages, typing.
 - No animated-icon library: the one icon animation (the drawn check) is plain CSS.
+
+### Widget motion
+
+It lives on a customer's site, so it opens like a native part of the page. Everything is in `app/widget/widget.css`.
+
+| What              | Motion                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Window            | Grows out of the launcher's corner in 340ms with a slight overshoot, and shrinks back in 200ms. It stays mounted |
+| Window on a phone | Slides up 32px                                                                                                   |
+| Launcher icons    | Turn past each other in 200ms                                                                                    |
+| New message       | Rises 10px in 280ms. The typing dots turn into the reply in the same bubble                                      |
+| Streaming text    | Flows word by word at an even pace (`useSmoothText`), and the thread glides after it (`useFollowEnd`)            |
 
 ---
 

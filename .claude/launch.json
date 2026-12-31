@@ -11,6 +11,20 @@
       "autoPort": true
     },
     {
+      "name": "web-prod",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "--filter",
+        "@movindesk/web",
+        "exec",
+        "next",
+        "start",
+        "-p",
+        "3001"
+      ],
+      "port": 3001
+    },
+    {
       "name": "realtime",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": [
