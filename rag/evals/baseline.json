@@ -13,13 +13,13 @@
       "candidate_recall": 0.0
     },
     "metrics": {
-      "hit_rate": 0.84,
-      "recall": 0.84,
-      "mrr": 0.8,
+      "hit_rate": 0.88,
+      "recall": 0.88,
+      "mrr": 0.7867,
       "candidate_recall": 0.88
     },
     "dataset": "golden.v1.jsonl",
-    "saved": "2026-12-15T15:07:07"
+    "saved": "2026-12-31T19:01:28"
   },
   "full": {
     "floors": {

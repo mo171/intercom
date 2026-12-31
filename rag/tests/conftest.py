@@ -83,7 +83,8 @@ def settings() -> Settings:
 
     No picture descriptions (tests/test_multimodal.py passes a fake describer)."""
     return Settings(_env_file=None, gemini_api_key="sk-test-not-a-real-key",
-                    image_descriptions="off")
+                    image_descriptions="off",
+                    isolate_parsing=False)  # a process per file is slow: tests/test_files.py
 
 
 @pytest.fixture

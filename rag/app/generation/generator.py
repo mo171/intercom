@@ -28,7 +28,7 @@ from app.generation.prompts import (
 )
 
 MAX_QUESTIONS = 3
-PASSAGE_CHARS = 1200  # a candidate is cut to this length while choosing (keeps the prompt small)
+PASSAGE_CHARS = 2_500  # while choosing, a longer passage is cut. A complete table still fits
 
 Kind = Literal["support_question", "small_talk", "human_request", "off_topic"]
 

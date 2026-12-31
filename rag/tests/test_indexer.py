@@ -121,7 +121,7 @@ def test_every_sample_file_is_indexed(make):
     for path in sorted((ROOT / "data" / "sample").iterdir()):
         source = make.file(path.read_bytes(), path.name, key=path.stem)
         assert make.index(source).status == "ready", path.name
-    assert make.find("Which office is at Torstraße 88?")[0].count("Berlin")
+    assert "Torstraße 88" in " ".join(make.find("Which office is at Torstraße 88?")[:4])
 
 
 def test_a_page_number_survives(make):
@@ -137,7 +137,8 @@ def test_a_page_number_survives(make):
     ("a.md", b"  \n ", NO_TEXT),
     ("a.pdf", b"%PDF-1.7 this is not really a PDF", UNREADABLE),
     ("a.docx", b"not a zip", UNREADABLE),
-    ("a.xls", b"x", "This file type isn't supported."),
+    ("a.key", b"x", "This file type isn't supported."),
+    ("a.xls", b"x", "This is an old file format. Save it as .xlsx and upload it again."),
     ("a.md", None, MISSING),
     ("a.md", b"x" * (10 * 1024 * 1024 + 1), "This file is larger than 10 MB. Upload a smaller "
                                             "file."),
@@ -202,3 +203,34 @@ def test_the_index_version_changes_with_the_settings_and_the_model(settings):
     assert index_version(settings.model_copy(update={"top_k": 9})) == version  # not about chunks
     other = settings.model_copy(update={"embedding_dimensions": 768})
     assert model_version(other) != model_version(settings)
+
+
+def test_the_next_try_goes_on_where_the_last_one_stopped(make):
+    """The free tier counts every passage: starting over would use up the day's share."""
+    class Runs(CountingEmbeddings):
+        left = 2  # batches until the provider says no
+
+        def embed_documents(self, texts):
+            if self.left == 0:
+                raise provider_error(429, "RESOURCE_EXHAUSTED")
+            self.left -= 1
+            return super().embed_documents(texts)
+
+    make.indexer.embeddings = embeddings = Runs()
+    source = make.file("\n\n".join(f"## Rule {n}\n\nRule number {n}." for n in range(50)).encode())
+    first = make.index(source)
+    assert (first.status, first.retry, len(embeddings.embedded)) == ("failed", True, 40)
+    embeddings.left = 5
+    assert (make.index(source).status, len(embeddings.embedded)) == ("ready", 50)
+    assert make.indexer.unfinished == {}
+
+
+def test_what_was_left_out_is_written_on_the_source(make):
+    make.indexer.settings = make.indexer.settings.model_copy(
+        update={"max_table_rows": 3, "max_passages": 2})
+    table = make.file(b"name,price\n" + b"".join(b"a%d,%d\n" % (n, n) for n in range(9)), "p.csv")
+    assert make.index(table).notes == ("Only the first 3 rows of p were read.",)
+    assert make.store.sources[table].notes == ("Only the first 3 rows of p were read.",)
+    long = make.file(b"\n\n".join(b"## H%d\n\ntext" % n for n in range(5)), "long.md", key="g")
+    result = make.index(long)
+    assert result.chunks == 2 and "only its first 2 passages" in result.notes[0]

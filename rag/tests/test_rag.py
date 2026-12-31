@@ -25,7 +25,8 @@ def test_loader_reads_every_sample_file():
 def test_chunks_respect_size_and_keep_metadata():
     chunks = split_documents(load_path(SAMPLE), chunk_size=300, chunk_overlap=50)
     assert len(chunks) > 2
-    assert all(len(c.page_content) <= 300 for c in chunks)
+    text = [c for c in chunks if c.metadata["content_type"] == "text"]
+    assert all(len(c.page_content) <= 300 for c in text)
     assert all("source" in c.metadata and "start_index" in c.metadata for c in chunks)
 
 

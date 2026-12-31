@@ -69,6 +69,16 @@ class Settings(BaseSettings):
     image_descriptions: Literal["off", "llm"] = "llm"
     vision_model: str = ""  # the model that reads images. Empty = LLM_MODEL
 
+    # Limits per source. What is left out is written on the source, never silent.
+    max_pages: int = 300  # PDF pages or slides
+    max_table_rows: int = 5_000
+    max_pictures: int = 40  # pictures and scanned pages: one model call each
+    max_passages: int = 1_000  # about 12 minutes of embedding on the free tier
+    # PDF, Office, HTML and picture files are opened in a process of their own (sandbox.py)
+    isolate_parsing: bool = True
+    parse_timeout_seconds: float = 240.0
+    parse_memory_mb: int = 1_500  # Linux only
+
     # ---- Answering ----
     fetch_k: int = 20  # candidates per message, found by meaning and by keywords
     top_k: int = 6  # passages the answer may be written from

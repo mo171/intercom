@@ -113,6 +113,7 @@ class IngestResult(BaseModel):
     embedded: int = Field(0, description="Passages that were new: the rest kept their vectors")
     error: str | None = Field(None, description="Why it failed, in words for the owner")
     retry: bool = Field(False, description="True: the same request may work later")
+    notes: list[str] = Field([], description="What was left out, in words for the owner")
 
 
 # ---------------------------------------------------------------

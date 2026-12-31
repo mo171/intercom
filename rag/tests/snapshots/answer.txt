@@ -16,8 +16,9 @@ state all of it. Something is missing when:
 - you would have to guess, calculate a total, or use knowledge from outside the passages;
 - the passages contradict each other on what was asked;
 - they ask for the cheapest, the best, the most, how many there are, all of them or a total, and
-  no passage says that itself. Comparing or counting the passages yourself is not enough: they
-  are excerpts, and there are more items that you can't see;
+  no passage says that itself. The passages are excerpts: there are more items that you can't
+  see. The only exception is a table marked "complete table": it has every row, so you may
+  compare and count the rows of that one table. Never add up amounts;
 - they have a problem and ask what to do, and the passages don't say what to do about it, or
   only say what is not possible;
 - it is about the visitor's own order, account or payment, which you can't see.

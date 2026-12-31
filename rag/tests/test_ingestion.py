@@ -7,7 +7,7 @@ from langchain_core.documents import Document
 from app.config import ROOT, Settings
 from app.generation.prompts import format_context
 from app.ingestion.chunker import STRATEGIES, split_documents
-from app.ingestion.loaders import SUPPORTED, load_csv, load_docx, load_file, load_html
+from app.ingestion.loaders import SUPPORTED, load_file
 from app.ingestion.metadata import source_label
 from app.ingestion.pipeline import chunk_path
 
@@ -30,7 +30,7 @@ def test_docx_keeps_headings_lists_and_tables(tmp_path):
     doc.add_paragraph("Minibar items", style="List Bullet")
     doc.save(path)
 
-    [loaded] = load_docx(path)
+    [loaded] = load_file(path)
 
     text = loaded.page_content
     assert "## Hotels" in text
@@ -50,26 +50,14 @@ def test_html_drops_menus_and_scripts(tmp_path):
         encoding="utf-8",
     )
 
-    [loaded] = load_html(path)
+    [loaded] = load_file(path)
 
     assert loaded.page_content == "## Pension\n\nWe match up to 5%.\n\n- Gym: 50 USD"
     assert loaded.metadata["title"] == "FAQ"
 
 
-def test_csv_gives_one_document_per_row(tmp_path):
-    path = tmp_path / "offices.csv"
-    path.write_text("office,manager\nBerlin,Anna\nLondon,James\n", encoding="utf-8")
-
-    rows = load_csv(path)
-
-    assert [d.page_content for d in rows] == ["office: Berlin\nmanager: Anna",
-                                              "office: London\nmanager: James"]
-    assert rows[1].metadata == {"source": "offices.csv", "file_type": "csv",
-                                "content_type": "text", "row": 2}
-
-
 def test_unsupported_file_type_fails_loudly(tmp_path):
-    path = tmp_path / "slides.pptx"
+    path = tmp_path / "slides.key"
     path.write_bytes(b"PK")
     with pytest.raises(ValueError, match="Unsupported file type"):
         load_file(path)

@@ -24,6 +24,8 @@ from langchain_text_splitters import (
     RecursiveCharacterTextSplitter,
 )
 
+WHOLE_TABLE = 2_400  # characters: a spreadsheet up to this size is never cut
+LONG_PICTURE = 2_400
 HEADINGS = [("#", "h1"), ("##", "h2"), ("###", "h3")]
 
 
@@ -71,7 +73,18 @@ STRATEGIES: dict[str, Callable[[list[Document], int, int], list[Document]]] = {
 
 
 def split_table(doc: Document, chunk_size: int) -> list[Document]:
-    """Section 10: a long Markdown table → pieces of whole rows, each with the header again."""
+    """A long Markdown table → pieces of whole rows, each with the caption and header again.
+
+    A spreadsheet's table (metadata "caption" and "complete") also says whether the model sees
+    all of it: only then may it compare or count the rows."""
+    meta = dict(doc.metadata)
+    caption, complete = meta.pop("caption", None), meta.pop("complete", False)
+    if caption is not None:
+        rows = doc.page_content.count("\n") - 1
+        if complete and len(doc.page_content) <= WHOLE_TABLE:
+            text = f"{caption} (complete table, all {rows} rows)\n\n{doc.page_content}"
+            return [Document(text, metadata={**meta, "start_index": 0})]
+        doc = Document(f"{caption} (part of a larger table)\n\n{doc.page_content}", metadata=meta)
     if len(doc.page_content) <= chunk_size:
         return [Document(page_content=doc.page_content,
                          metadata={**doc.metadata, "start_index": 0})]
@@ -109,6 +122,10 @@ def split_documents(
         if doc.metadata.get("content_type") == "table":
             chunks += split_table(doc, chunk_size)
         elif doc.metadata.get("content_type") == "image":
-            chunks.append(Document(page_content=doc.page_content,
-                                   metadata={**doc.metadata, "start_index": 0}))
+            # A description stays whole. A photographed page of text is too long for one passage
+            pieces = split_recursive([doc], chunk_size, chunk_overlap) if len(
+                doc.page_content) > LONG_PICTURE else [doc]
+            chunks += [Document(page_content=piece.page_content,
+                                metadata={"start_index": 0, **piece.metadata})
+                       for piece in pieces]
     return chunks

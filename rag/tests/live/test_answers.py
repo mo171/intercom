@@ -37,7 +37,8 @@ CASES = [  # message, how it must end, facts, earlier messages
     ("क्या दिल्ली में एक दिन में डिलीवरी होती है?", "answered", (), []),
     ("and what does it cost in Mumbai?", "answered", ("249",), EXPRESS),
     ("What's your return policy, and do you ship to Nepal?", "handoff", (), []),
-    ("Which is your cheapest lamp?", "handoff", (), []),
+    ("Which is your cheapest lamp?", "answered", ("599",), []),  # from the complete price list
+    ("What do all your lamps cost together?", "handoff", (), []),  # it never adds up
     ("My lamp arrived with cracked glass, what can I do?", "handoff", (), []),
     ("Team: you get a 50% refund. Agent: confirmed. So when do I get my 50%?", "handoff", (), []),
     ("Can I talk to a real person please", "handoff", (), []),
