@@ -77,10 +77,16 @@ function LoopingVideo() {
           className={fill}
         />
       </picture>
+      {/*
+        The filter changes nothing you can see, but it has to stay. A plain video gets a
+        screen layer of its own from Windows, and when it scrolls out of view that layer is
+        dropped and the whole browser window blinks for a frame. With a filter the browser
+        draws the video into the page instead. Checked by recording the screen.
+      */}
       <video
         ref={videoRef}
         data-background
-        className={fill}
+        className={`${fill} [filter:brightness(1)]`}
         muted
         loop
         playsInline
