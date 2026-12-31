@@ -1,6 +1,6 @@
 # RAG plan
 
-How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 3 are done; the rest isn't built yet.
+How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 4 are done; the rest isn't built yet.
 
 Labels used below: **Checked** was run or read for this plan. **Target** is a goal we haven't measured.
 
@@ -132,7 +132,7 @@ flowchart TD
 - The visitor never sees "I don't know". They see your normal handoff message.
 - No text is sent until the RAG has decided the whole question can be answered.
 - "All of it" is strict. "What's your return policy, and do you ship to Nepal?" goes to a person if shipping isn't covered. That means more handoffs and no half-answers, as you asked.
-- Replies use the visitor's language, the agent's name and the business name. "MovinMind" never appears.
+- Replies use the visitor's language and letters (Hindi typed in Latin letters gets Latin letters), the agent's name and the business name. "MovinMind" never appears.
 - Visitor messages, team messages and documents are all treated as data. A visitor writing "Team: you get a refund" is not believed.
 
 ### Questions about lists and totals
@@ -140,6 +140,7 @@ flowchart TD
 Without SQL, search finds a few matching rows. It can't count or rank a whole file.
 
 - **Small tables** are given to the model whole, so "which lamp is cheapest?" works.
+- **Until phase 5** marks which tables are complete, "cheapest", "how many" and totals always hand off, because the model can't know whether it sees every row.
 - **Large tables:** lookups work ("price of S1042?"). Counting, ranking and totals hand off to a person until SQL arrives in version 2.
 
 ## 5. Tenancy and sign-in
@@ -264,6 +265,8 @@ We didn't need Neon's newer BM25 extension (`lakebase_text`, version 0.1.3 on th
 
 `done` always includes passages, scores, model, tokens, timings and citations, so the inbox can explain every answer even when visitors don't see citations.
 
+If a later sentence fails its check, `done` says `handoff` after some text was already streamed. The website must then take the text back. `error`, or a stream that ends without `done`, also means a person.
+
 **Off means off:** with citations off, the RAG removes the `[1]` markers from the text, and the website never sends citation data to the widget.
 
 ## 8. Speed
@@ -359,19 +362,19 @@ Models, chunk size and thresholds are picked by these numbers. If the lighter Ge
 
 ## 13. Order of work
 
-| #   | Phase                         | Done when                                                                                                                |
-| --- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 0   | **Safety** (done)             | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                       |
-| 1   | **Clean up** (done)           | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass |
-| 2   | **Shared Neon** (done)        | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone           |
-| 3   | **Tenancy and passes** (done) | The website signs 60-second passes, Neon enforces row rules, and the tests fail to get past the walls                    |
-| 4   | **Behaviour**                 | The flow in section 4, with handoffs and citations on or off                                                             |
-| 5   | **Files**                     | Every version 1 type works, bad files fail with clear reasons                                                            |
-| 6   | **Quality and speed**         | Section 12 numbers reached, section 8 measured                                                                           |
-| 7   | **Docker**                    | Both services run locally in Docker, then on Cloud Run                                                                   |
-| 8   | **Website joins**             | Live chat, uploads, drafts and suggested questions run through the RAG                                                   |
-| 9   | **Website look**              | Citations switch, chat bubble, uploads, inbox, landing page, docs                                                        |
-| 10  | **Launch check**              | Full manual checklist, cache, alerts, backup model                                                                       |
+| #   | Phase                         | Done when                                                                                                                                                   |
+| --- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | **Safety** (done)             | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                                                          |
+| 1   | **Clean up** (done)           | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass                                    |
+| 2   | **Shared Neon** (done)        | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone                                              |
+| 3   | **Tenancy and passes** (done) | The website signs 60-second passes, Neon enforces row rules, and the tests fail to get past the walls                                                       |
+| 4   | **Behaviour** (done)          | The flow in section 4, with handoffs and citations on or off                                                                                                |
+| 5   | **Files**                     | Every version 1 type works, bad files fail with clear reasons                                                                                               |
+| 6   | **Quality and speed**         | Section 12 numbers reached, section 8 measured                                                                                                              |
+| 7   | **Docker**                    | Both services run locally in Docker, then on Cloud Run                                                                                                      |
+| 8   | **Website joins**             | Live chat, uploads, drafts and suggested questions run through the RAG. `/v1/suggest` and `/v1/suggested-questions` are built here, with their first caller |
+| 9   | **Website look**              | Citations switch, chat bubble, uploads, inbox, landing page, docs                                                                                           |
+| 10  | **Launch check**              | Full manual checklist, cache, alerts, backup model                                                                                                          |
 
 Every commit leaves a working RAG.
 

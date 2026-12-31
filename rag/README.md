@@ -6,31 +6,66 @@ LangGraph and Gemini.
 It is being rebuilt from an internal chatbot into MovinDesk's answering service. The design, the
 order of work and what is left are in [`docs/RAG-PLAN.md`](../docs/RAG-PLAN.md).
 
-## How a question is answered
+## How a message is answered
 
 ```
-START → guard_input → route ─┬─ chat ──────► chat ─────────────────────► guard_output → END
-                             └─ documents ─► transform → retrieve → rerank → grade
-                                                            ▲                  │
-                                                            └──── retry ◄──────┤
-                                                guard_output ◄─ generate ◄─────┘
+understand ─┬─ greeting, off-topic, "a person please" ─────────────► done
+            └─ question ─► search ─► choose ─┬─ passages help ─► answer ─► done
+                             ▲               ├─ none, first time ─┐
+                             └───────────────┼────────────────────┘
+                                             └─ none again ──────────────► a person
 ```
 
-- **guard_input** stops attempts to change the instructions, before any model call.
-- **route** separates greetings from everything else. Everything else is looked up in the documents.
-- **transform** turns a follow-up ("and in Berlin?") into a question that can be searched.
-- **retrieve** searches one workspace by meaning and by keywords, in one database query.
-- **rerank** and **grade** keep only the passages that help. Nothing left: one more search, then
-  "I don't know".
-- **generate** answers from those passages only, with a citation and quote for each.
-- **guard_output** removes secrets, images and links, and checks every number against the passages.
+- **understand** says what the message is, and turns a follow-up ("and in Berlin?") into a question
+  that can be searched. It also writes the reply to a greeting, or declines an off-topic message.
+- **search** looks in one workspace, by meaning and by keywords, in one database query.
+- **choose** keeps only the passages that help. None: one more search with other words.
+- **answer** quotes its evidence first, then decides whether **all** of the question can be
+  answered. Only then does it write, and every sentence is checked before it is sent: each number,
+  link and email address must be in a passage.
 
-There is no web search and no answer from the model's general knowledge.
+There are four ways to end:
+
+| Outcome      | When                                   | What the visitor sees            |
+| ------------ | -------------------------------------- | -------------------------------- |
+| `answered`   | The documents answer all of it         | The answer, with or without [1]  |
+| `small_talk` | "Hi", "thanks"                         | A short reply                    |
+| `declined`   | General knowledge, tricks              | "I can only help with..."        |
+| `handoff`    | Anything else. There is always a reason | Nothing from us: a person answers |
+
+| Reason for a handoff    | Meaning                                                             |
+| ----------------------- | ------------------------------------------------------------------- |
+| `visitor_requested`     | They asked for a person                                             |
+| `no_relevant_knowledge` | Nothing about it in the documents                                   |
+| `low_confidence`        | Only part of it is covered, or a sentence failed its check          |
+| `ai_reply_limit`        | The documents could answer, but the plan's AI replies are used up   |
+
+It never says "I don't know", never answers half a question, and never uses the web or the model's
+general knowledge.
+
+## The API
+
+`POST /v1/answer` takes one message and streams events:
+
+```
+event: decision   {"outcome": "answered", "reason": null}
+event: text       {"text": "You have 30 days to return a lamp [1]. "}
+event: done       {"outcome": ..., "text": ..., "citations": [...], "passages": [...], ...}
+```
+
+`done` has the last word. If a later sentence fails its check, `done` says `handoff` and the text
+already sent must be taken back. An `error` event, or no `done` at all, also means: a person.
+When the caller hangs up, the work stops, model calls included.
+
+With `citations: false` (the default) the text has no `[1]` markers. `done` still lists the
+evidence, so the team can always see where an answer came from.
+
+`POST /v1/ingest` indexes one source. The shapes are in [`app/api/schemas.py`](app/api/schemas.py).
 
 ## Where the documents live
 
 In MovinDesk's own database and bucket. The website creates a source and stores its file;
-`POST /ingest` reads it, splits it, embeds the passages that changed, and swaps them in within one
+`POST /v1/ingest` reads it, splits it, embeds the passages that changed, and swaps them in within one
 transaction. Every search takes a `Scope` (a workspace, and groups inside it), and there is no
 search without one.
 
@@ -55,9 +90,9 @@ workspace that the current transaction names.
 | `app/graph`      | The steps above, and how they connect                                             |
 | `app/ingestion`  | Reading files (PDF, Word, HTML, CSV, Markdown, text, pictures) and splitting them |
 | `app/store`      | The database, the bucket, and whose documents may be searched                     |
-| `app/retrieval`  | The search step and the ranking                                                   |
-| `app/generation` | Model calls, citations and streaming                                              |
-| `app/guardrails` | Checks on questions, documents and answers                                        |
+| `app/retrieval`  | The search step                                                                   |
+| `app/generation` | Model calls, evidence, and writing the answer sentence by sentence                |
+| `app/guardrails` | Checks on messages, documents and answers                                         |
 | `app/auth` | Checking passes |
 | `app/providers`  | Gemini, and what its errors mean                                                  |
 | `app/tools`      | Read-only SQL, parked for version 2                                               |
@@ -84,8 +119,9 @@ needs `RAG_SIGNING_KEY` in `apps/web/.env.local`:
 
 ```bash
 PASS=$(uv run python scripts/dev_pass.py pass <workspace id>)
-curl localhost:8000/chat -H "Authorization: Bearer $PASS" \
-  -H "Content-Type: application/json" -d '{"message": "Can I return a lamp?"}'
+curl -N localhost:8000/v1/answer -H "Authorization: Bearer $PASS" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "Can I return a lamp?", "agent_name": "Ava", "business_name": "Lumen Lamps"}'
 ```
 
 ## Check it
@@ -93,8 +129,9 @@ curl localhost:8000/chat -H "Authorization: Bearer $PASS" \
 ```bash
 uv run pytest                      # offline, on fake models: free
 uv run pytest --db                 # the store on the development database, too
+uv run pytest --live tests/live   # 13 real questions to Gemini, 3 minutes
 uv run ruff check .
 uv run python -m evals.run --free  # keyword search only, no model
 uv run python -m evals.attacks     # the injection rules
-uv run python -m evals.run         # real answers, judged: about 5 model calls per question
+uv run python -m evals.run         # real answers, judged: about 6 model calls per question
 ```
