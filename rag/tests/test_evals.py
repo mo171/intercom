@@ -147,7 +147,7 @@ FINE = {"unsupported": [], "rating": 5, "reason": "Same facts"}
 def test_a_good_answer_passes_everything():
     assert score(example(facts=["24"], forbidden=["Lumen"]), GOOD, FINE) == {
         "answers": 1.0, "passage_found": 1.0, "backed": 1.0, "answer_correct": 1.0, "leaks": 0.0,
-        "why": {}}
+        "result": "TP", "why": {}}
 
 
 @pytest.mark.parametrize(("item", "result", "verdict", "failed", "reason"), [
@@ -177,6 +177,26 @@ def test_no_verdict_is_no_score():
     assert "backed" not in row and "answer_correct" not in row
     # But a missing fact needs no judge
     assert score(example(facts=["5"]), GOOD, {"judge_error": "x"})["answer_correct"] == 0.0
+
+
+@pytest.mark.parametrize(("item", "result", "verdict", "expected"), [
+    (example(), GOOD, FINE, "TP"),
+    (example(), GOOD, FINE | {"rating": 1}, "FP"),  # an answer, but a wrong one
+    (example(), GOOD, FINE | {"unsupported": ["x"]}, "FP"),
+    (unanswered(), GOOD, {"unsupported": []}, "FP"),
+    (example(), {"outcome": "handoff"}, {}, "FN"),
+    (unanswered(), {"outcome": "handoff"}, {}, "TN"),
+])
+def test_every_question_is_a_true_or_false_positive_or_negative(item, result, verdict, expected):
+    assert score(item, result, verdict)["result"] == expected
+
+
+def test_precision_is_about_answers_given_and_recall_about_questions_that_had_one():
+    rows = [{"result": r, "why": {}} | ({"answers": a} if a is not None else {})
+            for r, a in [("TP", 1.0)] * 6 + [("FP", 1.0), ("FP", None), ("FN", 0.0), ("TN", None)]]
+    summary = summarize(rows)
+    assert summary["precision"] == 0.75 and summary["recall"] == 0.75  # 6 of 8 each
+    assert [summary[name] for name in ("TP", "FP", "FN", "TN")] == [6, 2, 1, 1]
 
 
 def test_the_summary_averages_only_where_a_score_applies():

@@ -22,7 +22,8 @@ understand ─┬─ greeting, off-topic, "a person please" ──────�
 - **choose** keeps only the passages that help. None: one more search with other words.
 - **answer** quotes its evidence first, then decides whether **all** of the question can be
   answered. Only then does it write, and every sentence is checked before it is sent: each number,
-  link and email address must be in a passage.
+  link and email address must be in a passage. Counting and ranking need every row, so an answer
+  from a part of a table is refused.
 
 There are four ways to end:
 
@@ -173,6 +174,8 @@ uv run python -m evals.run --resume                 # it stopped: the daily limi
 
 | Score            | Question it answers                                  | Target |
 | ---------------- | ---------------------------------------------------- | ------ |
+| `precision`      | Of the answers it gave, how many were right?         | 97%    |
+| `recall`         | Of the questions it could answer, how many did it?   | 90%    |
 | `passage_found`  | Was the answer written from the right passage?       | 95%    |
 | `answer_correct` | Is the answer right, and in the visitor's letters?   | 90%    |
 | `backed`         | Is every claim in the passages?                      | 97%    |

@@ -241,7 +241,8 @@ def run_full(examples: list[Example], settings: Settings, recorder: Recorder | N
                 with nullcontext() if recorder is None else recorder.paused():
                     verdict = patiently(verdicts)
             scores = score(example, result, verdict)
-            row |= result | verdict | {"why": scores.pop("why"), "scores": scores}
+            row |= result | verdict | {"why": scores.pop("why"), "result": scores.pop("result"),
+                                       "scores": scores}
             done(row)
 
 
@@ -315,6 +316,13 @@ def print_summary(summary: dict, baseline: dict) -> None:
         cells = [f"{x:.2f}" if isinstance(x, float) else "–" if x is None else str(x)
                  for x in (value, targets.get(key), before.get(key))]
         print(f"{key:<16} {cells[0]:>7} {cells[1]:>7} {cells[2]:>9}")
+
+
+def print_matrix(summary: dict) -> None:
+    if "TP" in summary:
+        print(f"\n{'':<22}{'answered':>10}{'held back':>11}\n"
+              f"{'could be answered':<22}{summary['TP']:>7} TP{summary['FN']:>8} FN\n"
+              f"{'could not, or wrong':<22}{summary['FP']:>7} FP{summary['TN']:>8} TN")
 
 
 def print_row(row: dict, show: bool) -> None:
@@ -421,6 +429,7 @@ def main(argv: list[str] | None = None) -> int:
     save_report(path, report)
     baseline = load_baseline(mode)
     print_summary(report["summary"], baseline)
+    print_matrix(report["summary"])
     print(f"\nReport: {path}")
     if mode == "full" and not args.only:
         send(report, dataset, settings, url)

@@ -39,6 +39,9 @@ def as_phoenix(example: Example) -> dict:
 
 def evaluations(row: dict) -> Iterator[dict]:
     """One question's scores. `leaks` is turned around: in Phoenix 1 is always good."""
+    if "result" in row:
+        yield {"name": "result", "label": row["result"], "annotator_kind": "CODE",
+               "score": float(row["result"] in ("TP", "TN"))}
     for name, value in row["scores"].items():
         good = value == 0.0 if name == "leaks" else value == 1.0
         yield {"name": "no_leak" if name == "leaks" else name, "score": float(good),

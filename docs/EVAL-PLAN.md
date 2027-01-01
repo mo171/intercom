@@ -160,6 +160,20 @@ Also shown, never pass or fail: seconds to answer (middle and slowest 5%), token
 
 **One combined quality number is left out on purpose.** It would let "answers more" hide "makes more up".
 
+### Precision and recall
+
+The same results, seen as a classifier. "Positive" means "it gave an answer".
+
+|                       | It answered              | It held back          |
+| --------------------- | ------------------------ | --------------------- |
+| **Could be answered** | TP if right, FP if wrong | FN: a missed answer   |
+| **Could not**         | FP: false information    | TN: rightly held back |
+
+- **Precision** = TP / every answer given. Target 97%. Low: it says things that are wrong. Look at the answer step and the handoff rules.
+- **Recall** = TP / every question that had an answer. Target 90%. Low: it gives up too easily. Look at the search, and at rules that are too strict.
+
+An FP costs a customer's trust, an FN a colleague's minute. So precision comes first, and a change that raises recall by lowering precision is a bad trade here. Every question carries its label (`result`) in Phoenix.
+
 ### The judge
 
 - Two questions per answer: is it correct, and is every claim backed. The third one, relevance, goes: a correct answer to the question is relevant.
@@ -284,6 +298,18 @@ Answers took 3.0 seconds in the middle and 4.0 at the slow end, counted to the l
 | What's the hotel cap in Paris?                 | Declined as off-topic, without searching. The travel policy has a limit for "any other city"      | understand |
 
 The first two are the same weakness, and the most serious one: **counting over a big table sometimes gives a confident wrong number** instead of a person. 8 of the 10 SQL questions did hand off. No check stops this today, because every number in the wrong answer really is in a passage.
+
+As a classifier: **49 TP, 2 FP, 1 FN, 28 TN. Precision 96%, recall 98%.**
+
+**After the fix for counting** (same day). The first step now says when a question needs every row of a list, and code refuses an answer whose evidence is a part of a table. Asked again for real: the 10 SQL questions, the 12 table questions, and 12 new counting questions that are not in the set.
+
+|                                     | Before   | After    |
+| ----------------------------------- | -------- | -------- |
+| SQL questions that went to a person | 8 of 10  | 10 of 10 |
+| New counting questions, to a person | –        | 12 of 12 |
+| Table questions still answered      | 11 of 12 | 11 of 12 |
+
+The model wanted to answer 6 of those 22 counting questions anyway, and the code stopped it. The full 80 have not been repeated with the fix yet: that is the second run. In version 2 the same flag can send a question to SQL instead of to a person.
 
 **Can the judge be trusted?** It was given 10 answers with a mistake put in on purpose, in English, Hindi and Hinglish, and caught all 10. The two claims it rejected in the real run were checked against the catalogue, and it was right. It was not yet checked by a person.
 

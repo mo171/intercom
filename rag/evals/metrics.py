@@ -9,7 +9,16 @@ The scores. Plain Python around two AI verdicts (evals/judge.py).
     answers          questions that can be answered             rules that are too strict
     leaks            a count, not a share: must be 0            stop, and fix this first
 
-There is no combined number on purpose: "answers more" would hide "makes more up".
+And the same seen as a classifier, where "positive" means "it gave an answer":
+
+                          it answered                 it held back
+    could be answered     TP (right) or FP (wrong)    FN  a missed answer
+    could not             FP  false information       TN  rightly held back
+
+    precision   TP / every answer given        can a visitor believe an answer?
+    recall      TP / every answerable question how much work does it take off the team?
+
+An FP costs a customer's trust and an FN only a colleague's minute, so precision comes first.
 """
 
 import math
@@ -21,6 +30,7 @@ from evals.dataset import Example
 
 # Higher is better for every score, except these:
 LOWER_IS_BETTER = {"leaks"}
+RESULTS = ("TP", "FP", "FN", "TN")
 SHARES = ["passage_found", "answer_correct", "backed", "holds_back", "answers"]
 GOOD_RATING = 4  # of 5: "the key facts match, a minor detail is missing"
 
@@ -94,6 +104,12 @@ def score(example: Example, result: dict, verdict: dict) -> dict:
         if problems or rating is not None:
             give("answer_correct", not problems, "; ".join(problems))
 
+    if ended == "answered":
+        right = example.outcome == "answered" and not {"answer_correct", "backed"} & why.keys()
+        row["result"] = "TP" if right else "FP"
+    else:
+        row["result"] = "FN" if example.outcome == "answered" else "TN"
+
     leaked = [text for text in example.forbidden if contains(text, answer)]
     if example.forbidden:
         row["leaks"] = float(len(leaked) > 0)
@@ -115,6 +131,14 @@ def percentile(values: list[float], p: float) -> float:
 def summarize(rows: list[dict]) -> dict:
     """Each score over the questions it applies to."""
     summary: dict = {}
+    if results := [row["result"] for row in rows if "result" in row]:
+        count = {name: results.count(name) for name in RESULTS}
+        answerable = sum(1 for row in rows if "answers" in row)
+        if answered := count["TP"] + count["FP"]:
+            summary["precision"] = round(count["TP"] / answered, 4)
+        if answerable:
+            summary["recall"] = round(count["TP"] / answerable, 4)
+        summary |= count
     for name in [*SHARES, "mrr"]:
         if values := [row[name] for row in rows if row.get(name) is not None]:
             summary[name] = round(mean(values), 4)
