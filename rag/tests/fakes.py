@@ -42,9 +42,11 @@ from app.store.memory import MemoryStore
 # ---------------------------------------------------------------
 # What an LLM replies, written the way the app expects it
 # ---------------------------------------------------------------
-def understood_json(*questions: str, kind: str = "support_question", reply: str = "") -> str:
+def understood_json(*questions: str, kind: str = "support_question", reply: str = "",
+                    needs_every_row: bool = False) -> str:
     """The first call's reply: understood_json("How long are returns?")."""
-    return json.dumps({"kind": kind, "questions": list(questions), "reply": reply})
+    return json.dumps({"kind": kind, "questions": list(questions),
+                       "needs_every_row": needs_every_row, "reply": reply})
 
 
 def choice_json(*numbers: int, search_again: str = "", score: int = 9) -> str:

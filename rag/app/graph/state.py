@@ -28,6 +28,7 @@ class ChatState(TypedDict, total=False):
     # ---- filled along the way ----
     kind: Kind  # "understand"
     questions: list[str]  # "understand": what the visitor asks, each one standalone
+    needs_every_row: bool  # "understand": counting, totals, rankings (version 2: SQL answers it)
     searches: Annotated[list[str], operator.add]  # everything that was searched for
     next_search: str  # "choose": another query, when nothing helped
     candidates: list[Document]  # "search": what was found

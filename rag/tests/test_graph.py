@@ -110,6 +110,24 @@ def test_half_an_answer_is_a_handoff(ask):
     assert final["detail"] == "not covered: whether you ship to Nepal"  # for the team
 
 
+PART = "catalogue (part of a larger table)\n\n| name | price |\n| --- | --- |\n| Onyx | 869 |"
+WHOLE = PART.replace("part of a larger table", "complete table, all 1 rows")
+
+
+@pytest.mark.parametrize(("table", "every_row", "outcome"), [
+    (PART, True, "handoff"),  # "how many lamps under 1500?": there are rows we didn't see
+    (WHOLE, True, "answered"),
+    (PART, False, "answered"),  # "what does the Onyx cost?"
+])
+def test_nothing_is_counted_from_a_part_of_a_table(ask, table, every_row, outcome):
+    found = FixedRetriever(documents=[Document(table, metadata={"content_type": "table"})])
+    final, events, _, _ = ask(
+        [understood_json("q", needs_every_row=every_row), choice_json(1),
+         answer_json("The Onyx, for 869 [1].", (1, "| Onyx | 869 |"))], found=found)
+    assert final["outcome"] == outcome
+    assert (text_of(events) == "") == (outcome == "handoff")  # not one word gets out
+
+
 @pytest.mark.parametrize("form", [
     '{"quotes": [{"passage": 1, "quote": "30 days"}], "missing": "shipping", '
     '"can_answer": true, "answer": "You have 30 days."}',

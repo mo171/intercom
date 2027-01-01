@@ -65,6 +65,7 @@ def people(persona: Persona) -> dict[str, str]:
 class Understood(BaseModel):
     kind: Kind
     questions: list[str] = Field(description="What to look up. Empty unless support_question")
+    needs_every_row: bool = Field(description="Counting, totals, rankings, 'all that...'")
     reply: str = Field(description="Only for small_talk and off_topic, otherwise empty")
 
 
@@ -80,7 +81,8 @@ async def understand(llm: BaseChatModel, persona: Persona, history: Sequence[Tur
     try:
         found = read_reply(reply.text, Understood)
     except BadReply:
-        return Understood(kind="support_question", questions=[message], reply="")
+        return Understood(kind="support_question", questions=[message], needs_every_row=False,
+                          reply="")
     questions = [q.strip() for q in found.questions if q.strip()][:MAX_QUESTIONS]
     if found.kind == "support_question":
         found.questions = questions or [message]

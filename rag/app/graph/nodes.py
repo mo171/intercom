@@ -70,7 +70,8 @@ def make_understand_node(llm: BaseChatModel, timeout: float):
             return {"kind": "small_talk", "questions": [],
                     "actions": ["understand → small talk, without a model"],
                     } | reply("small_talk", text)
-        update = {"kind": found.kind, "questions": found.questions}
+        update = {"kind": found.kind, "questions": found.questions,
+                  "needs_every_row": found.needs_every_row}
         if found.kind == "support_question":
             return update | {"actions": [f"understand → {count(len(found.questions), 'question')}"]}
         if found.kind == "human_request":
@@ -166,6 +167,7 @@ def make_answer_node(llm: BaseChatModel, redact_kinds: Sequence[str], timeout: f
                 written = await write_answer(
                     llm, state["persona"], state.get("history") or (), state["message"],
                     state["questions"], state["documents"], redact_kinds=redact_kinds,
+                    needs_every_row=state.get("needs_every_row", False),
                     markers=state.get("markers", False),
                     started=lambda: decided("answered"), say=said)
         except CannotAnswer as why:

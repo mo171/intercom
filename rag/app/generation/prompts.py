@@ -158,6 +158,11 @@ def is_complete_table(doc: Document) -> bool:
             and "(complete table, all " in doc.page_content.partition("\n")[0])
 
 
+def is_partial_table(doc: Document) -> bool:
+    return (doc.metadata.get("content_type") == "table"
+            and "(part of a larger table)" in doc.page_content.partition("\n")[0])
+
+
 def format_context(documents: Sequence[Document], max_chars: int | None = None) -> str:
     """Number each chunk so the model can cite it: [1] (source: handbook.md — Leave) ...
 

@@ -33,6 +33,7 @@ from app.generation.prompts import (
     fenced,
     format_context,
     get_prompt,
+    is_partial_table,
     questions_text,
     script,
 )
@@ -137,9 +138,12 @@ MAX_QUOTES = 4  # from one passage
 
 
 def decide(quotes: Sequence[Quote], missing: str, can_answer: bool,
-           documents: Sequence[Document]) -> dict[int, str]:
+           documents: Sequence[Document], needs_every_row: bool = False) -> dict[int, str]:
     """The evidence if all of it can be answered: passage → its quotes, one per line.
-    Raises CannotAnswer."""
+    Raises CannotAnswer.
+
+    A count or a ranking read off a part of a table is wrong, and looks right: every number in it
+    is in a passage. The prompt forbids it and models still do it, so it is checked here."""
     missing = " ".join(missing.split())[:200]
     if missing or not can_answer:
         raise CannotAnswer(f"not covered: {missing or 'part of the question'}")
@@ -153,6 +157,8 @@ def decide(quotes: Sequence[Quote], missing: str, can_answer: bool,
                 quotes.append(quote)
     if not evidence:
         raise CannotAnswer("no quote could be found in the passages")
+    if needs_every_row and any(is_partial_table(documents[n - 1]) for n in evidence):
+        raise CannotAnswer("it needs every row of a table, and only some rows were found")
     return {passage: "\n".join(quotes) for passage, quotes in evidence.items()}
 
 
@@ -176,6 +182,7 @@ def as_draft(data: dict) -> Draft:
 async def write_answer(llm: BaseChatModel, persona: Persona, history: Sequence[Turn],
                        message: str, questions: Sequence[str], documents: Sequence[Document],
                        *, redact_kinds: Sequence[str], markers: bool,
+                       needs_every_row: bool = False,
                        started: Callable[[], None], say: Callable[[str], None]) -> Written:
     """Calls `started` once the whole question can be answered, then `say` for each checked piece.
 
@@ -189,7 +196,8 @@ async def write_answer(llm: BaseChatModel, persona: Persona, history: Sequence[T
     raw, writer, refused = "", None, None
 
     def begin(draft: Draft) -> Writer:
-        evidence = decide(draft.quotes, draft.missing, draft.can_answer, documents)
+        evidence = decide(draft.quotes, draft.missing, draft.can_answer, documents,
+                          needs_every_row)
         started()
         return Writer(evidence, check, markers=markers, say=say)
 
