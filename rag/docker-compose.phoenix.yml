@@ -1,0 +1,39 @@
+# Phoenix, for evaluation results and recorded test chats: http://localhost:6006
+#
+#   Only Phoenix (for evals.run):   docker compose -f docker-compose.phoenix.yml up -d phoenix
+#   Record your test chats:         docker compose -f docker-compose.yml -f docker-compose.phoenix.yml up -d --build
+#   Stop recording:                 docker compose up -d --build
+#
+# Everything stays on this computer, in the volume `phoenix_data`.
+
+services:
+  phoenix:
+    image: arizephoenix/phoenix:23.5.0
+    restart: unless-stopped
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+      # Keys from .env (scripts/phoenix_keys.py). People sign in as admin@localhost
+      PHOENIX_SECRET: ${PHOENIX_SECRET:?Set it in rag/.env}
+      PHOENIX_ADMIN_SECRET: ${PHOENIX_API_KEY:?Set it in rag/.env}
+      PHOENIX_TELEMETRY_ENABLED: "false"
+      PHOENIX_ALLOW_EXTERNAL_RESOURCES: "false"
+      PHOENIX_DISABLE_AGENT_ASSISTANT: "true"
+      PHOENIX_DEFAULT_RETENTION_POLICY_DAYS: "30" # traces. Scores and answers of evaluations stay
+    volumes: ["phoenix_data:/mnt/data"]
+    ports: ["127.0.0.1:6006:6006"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+
+  answer:
+    image: movindesk-rag:phoenix
+    build:
+      args:
+        GROUPS_TO_ADD: --group phoenix
+    environment:
+      PHOENIX_URL: http://phoenix:6006
+      PHOENIX_API_KEY: ${PHOENIX_API_KEY:?Set it in rag/.env}
+    depends_on: [phoenix]
+
+volumes:
+  phoenix_data:

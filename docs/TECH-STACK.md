@@ -194,6 +194,7 @@ Errors map to HTTP statuses in `ERROR_STATUS` (`packages/shared/src/contract.ts`
 - **Models** (Google AI Studio, free tier): `gemini-3.1-flash-lite` for every step and for pictures, `gemini-embedding-2` at 1,024 dimensions. `BACKUP_MODELS` (`gemini-3.5-flash-lite`, then `gemini-3.8-flash`) take a call when the first is over its limit or down.
 - **The website keeps** conversation states, live streaming, take-overs and the AI reply count (`apps/web/lib/agent/run-turn.ts`). `done` has the last word: when it says `handoff`, text already streamed is taken back. Any failure hands off.
 - **Citations** are saved with every answer in `messages.citations`. Visitors get them only while `workspaces.show_citations` is on; the mapper picks the fields, so ids never reach the widget.
+- **Evaluation** (on a developer's computer only): `rag/evals/` asks 80 questions and scores the answers; [Phoenix](https://arize.com/docs/phoenix) 23.5.0 shows the results and the steps behind each answer (`rag/docker-compose.phoenix.yml`). Its libraries (`arize-phoenix-client`, `arize-phoenix-otel`, `openinference-instrumentation-langchain`) are in a separate `phoenix` group that the deployed image doesn't have. The design is in [`EVAL-PLAN.md`](EVAL-PLAN.md).
 - **Prompts** are versioned files in `rag/prompts/`. A change is a new version; the old file stays.
 
 ## 9. Background work: Neon Functions

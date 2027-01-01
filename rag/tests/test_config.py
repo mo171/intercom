@@ -21,3 +21,15 @@ def test_bad_values_fail_early(monkeypatch):
 def test_api_key_is_hidden_when_printed(settings):
     assert "sk-test" not in str(settings)
     assert "sk-test" not in repr(settings.gemini_api_key)
+
+
+@pytest.mark.parametrize("url", ["https://phoenix.example.com", "http://10.0.0.5:6006",
+                                 "http://localhost.example.com:6006", "localhost:6006"])
+def test_chats_are_never_recorded_on_another_computer(url):
+    with pytest.raises(ValidationError, match="PHOENIX_URL"):
+        Settings(_env_file=None, phoenix_url=url)
+
+
+def test_chats_are_not_recorded_unless_asked_for():
+    assert Settings(_env_file=None).phoenix_url == ""
+    assert Settings(_env_file=None, phoenix_url="http://localhost:6006").phoenix_url

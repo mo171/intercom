@@ -25,6 +25,7 @@ from app.api.services import Services, build_services
 from app.auth.passes import REQUEST_ID
 from app.config import get_settings
 from app.observability import logs, setup_logging
+from app.observability.tracing import start_recording
 
 log = logging.getLogger("movinmind.api")
 
@@ -35,16 +36,20 @@ def create_app(services: Services | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         # Runs once, before the first request: everything expensive is built here.
+        recorder = None
         if services is None:  # the real server (tests hand in their own services)
             settings = get_settings()
             setup_logging(settings)
             app.state.services = build_services(settings)
+            recorder = start_recording(settings, "chats")
         else:
             app.state.services = services
         yield
         close = getattr(app.state.services.store, "close", None)
         if close is not None:
             close()  # the database connections
+        if recorder is not None:
+            recorder.stop()
 
     app = FastAPI(
         title="MovinDesk answers",

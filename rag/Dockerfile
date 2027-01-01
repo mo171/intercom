@@ -5,7 +5,9 @@ COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /srv
 COPY pyproject.toml uv.lock ./
-RUN uv sync --locked --no-dev --no-install-project
+# docker-compose.phoenix.yml asks for the recording libraries; the normal image has none
+ARG GROUPS_TO_ADD=""
+RUN uv sync --locked --no-default-groups $GROUPS_TO_ADD --no-install-project
 
 FROM python:3.12-slim-bookworm
 # Nobody needs admin rights in here, least of all a file reader

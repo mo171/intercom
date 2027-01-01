@@ -11,11 +11,14 @@ reads os.environ directly:
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT = Path(__file__).resolve().parents[1]  # the project folder
+# Where chats may be recorded: this computer, and the Phoenix container beside the service
+THIS_COMPUTER = {"localhost", "127.0.0.1", "::1", "phoenix"}
 REDACTABLE = {"card", "ssn", "iban", "secret", "email", "phone"}
 
 
@@ -101,7 +104,8 @@ class Settings(BaseSettings):
     rag_public_keys: str = ""
 
     # ---- Evaluation ----
-    judge_model: str = ""  # grades the answers in evals/. Empty = LLM_MODEL
+    # Grades the answers in evals/. Not the model that answers: none marks its own work
+    judge_model: str = "gemini-3.5-flash-lite"
 
     # ---- Guardrails ----
     # Documents are untrusted too. At ingestion every chunk is scanned for instructions
@@ -117,6 +121,10 @@ class Settings(BaseSettings):
     # Questions and answers are personal data: the logs carry their length, not their
     # text. true = log the text too (debugging on your own machine only)
     log_content: bool = False
+    # Record every chat in Phoenix, e.g. http://localhost:6006. Empty = off. It stores what
+    # visitors wrote, so it only takes an address on this computer (observability/tracing.py)
+    phoenix_url: str = ""
+    phoenix_api_key: SecretStr = SecretStr("")
 
     @model_validator(mode="after")
     def check(self) -> "Settings":
@@ -126,6 +134,8 @@ class Settings(BaseSettings):
             raise ValueError("MAX_CONCURRENCY must be 1 or more")
         if unknown := set(self.redact) - REDACTABLE:
             raise ValueError(f"REDACT: unknown kinds {sorted(unknown)}")
+        if self.phoenix_url and urlsplit(self.phoenix_url).hostname not in THIS_COMPUTER:
+            raise ValueError("PHOENIX_URL must be on this computer: it records what visitors say")
         if any(len(p) != 3 for p in self.model_prices.values()):
             raise ValueError("MODEL_PRICES: each model needs [input, cached input, output]")
         return self
