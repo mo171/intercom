@@ -314,3 +314,16 @@ The model wanted to answer 6 of those 22 counting questions anyway, and the code
 **Can the judge be trusted?** It was given 10 answers with a mistake put in on purpose, in English, Hindi and Hinglish, and caught all 10. The two claims it rejected in the real run were checked against the catalogue, and it was right. It was not yet checked by a person.
 
 **What these numbers don't say.** The questions were written by the same side that built the RAG, over small, tidy documents. Real visitors are messier. One question is 2 to 3 points, so 98% and 100% are the same result.
+
+## 14. Findings to act on later
+
+What the evaluation showed, kept apart from the evaluation itself. None of this is being worked on yet.
+
+| #   | Finding                                                                                                                                                                      | Question that shows it     | Step       | Idea                                                                                                                           | Fixed when                                                                                   |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| 1   | **Declines a question it could answer.** A hotel limit "in Paris" is taken for general knowledge, so nothing is searched. The travel policy has a limit for "any other city" | `hotel-paris` (the one FN) | understand | Say in the prompt that limits, prices and rules are support questions even when they name a place the business never mentioned | It is answered, new wordings of it are too, and all 6 `decline` questions are still declined |
+| 2   | **Can't count, add up or rank over a big table.** It now goes to a person, which is right but is work for the team                                                           | The 10 `sql` questions     | answer     | Version 2: SQL over uploaded tables. `needs_every_row` already marks the questions to send there                               | `evals.run --sql` passes them with the true answers, and precision stays at 97% or more      |
+
+Still to measure: the full 80 with the counting fix, which is also the second run the baseline needs.
+
+One change at a time, each followed by a run. Otherwise the scores can't say which change helped.
