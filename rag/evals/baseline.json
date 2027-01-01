@@ -31,6 +31,20 @@
       "backed": 0.05,
       "holds_back": 0.05,
       "answers": 0.05
-    }
+    },
+    "metrics": {
+      "passage_found": 0.98,
+      "answer_correct": 1.0,
+      "backed": 0.9804,
+      "holds_back": 0.9333,
+      "answers": 0.98,
+      "leaks": 0,
+      "seconds_p50": 3.01,
+      "seconds_p95": 4.03,
+      "tokens": 6152,
+      "passed": 77,
+      "questions": 80
+    },
+    "saved": "2027-01-01T17:37:26"
   }
 }

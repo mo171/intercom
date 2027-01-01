@@ -1,6 +1,6 @@
 # RAG plan
 
-How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 5 and 7 to 10 are done on a developer's computer. Phase 6, the quality measurement, is still open.
+How the RAG in `rag/` becomes MovinDesk's answering service, and what changes on the website to match. Written December 31, 2026. Phases 0 to 5 and 7 to 10 are done on a developer's computer. Phase 6, the quality measurement, has its first results in [EVAL-PLAN.md](EVAL-PLAN.md).
 
 Labels used below: **Checked** was run or read for this plan. **Target** is a goal we haven't measured.
 
@@ -373,19 +373,19 @@ Models, chunk size and thresholds are picked by these numbers. If the lighter Ge
 
 ## 13. Order of work
 
-| #   | Phase                                   | Done when                                                                                                                |
-| --- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 0   | **Safety** (done)                       | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                       |
-| 1   | **Clean up** (done)                     | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass |
-| 2   | **Shared Neon** (done)                  | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone           |
-| 3   | **Tenancy and passes** (done)           | The website signs 60-second passes, Neon enforces row rules, and the tests fail to get past the walls                    |
-| 4   | **Behaviour** (done)                    | The flow in section 4, with handoffs and citations on or off                                                             |
-| 5   | **Files** (done)                        | Every version 1 type works, bad files fail with clear reasons, and a failed job is tried again                           |
-| 6   | **Quality and speed** (skipped for now) | Needs more model calls than the free tier gives in a day. Section 12 numbers reached, section 8 measured                 |
-| 7   | **Docker** (done locally)               | Both services run in Docker, locked down. Cloud Run comes later: same image                                              |
-| 8   | **Website joins** (done)                | Live chat, uploads, drafts and suggested questions run through the RAG                                                   |
-| 9   | **Website look** (done)                 | Citations switch, source cards, chat typography, uploads with notes, inbox, landing page, docs                           |
-| 10  | **Launch check** (done locally)         | Failure and attack checks, backup models. Left: the answer cache, alerts, and everything that needs the cloud            |
+| #   | Phase                                 | Done when                                                                                                                                                |
+| --- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | **Safety** (done)                     | `rag/` is committed, Gemini answers real questions, the quiet-chat job runs hourly                                                                       |
+| 1   | **Clean up** (done)                   | Web search, general knowledge, agent mode, sessions, the demo UI and local extras are gone, and the remaining tests pass                                 |
+| 2   | **Shared Neon** (done)                | Indexing and search run in Postgres as `rag_service`, files come from the bucket, and the old-fact bug is gone                                           |
+| 3   | **Tenancy and passes** (done)         | The website signs 60-second passes, Neon enforces row rules, and the tests fail to get past the walls                                                    |
+| 4   | **Behaviour** (done)                  | The flow in section 4, with handoffs and citations on or off                                                                                             |
+| 5   | **Files** (done)                      | Every version 1 type works, bad files fail with clear reasons, and a failed job is tried again                                                           |
+| 6   | **Quality and speed** (measured once) | 77 of 80 questions passed: [EVAL-PLAN.md](EVAL-PLAN.md), section 13. Left: a second run, the two weak spots it found, and section 8's speed in the cloud |
+| 7   | **Docker** (done locally)             | Both services run in Docker, locked down. Cloud Run comes later: same image                                                                              |
+| 8   | **Website joins** (done)              | Live chat, uploads, drafts and suggested questions run through the RAG                                                                                   |
+| 9   | **Website look** (done)               | Citations switch, source cards, chat typography, uploads with notes, inbox, landing page, docs                                                           |
+| 10  | **Launch check** (done locally)       | Failure and attack checks, backup models. Left: the answer cache, alerts, and everything that needs the cloud                                            |
 
 Every commit leaves a working RAG.
 

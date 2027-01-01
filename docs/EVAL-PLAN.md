@@ -1,6 +1,6 @@
 # Evaluation plan
 
-How we find out how good the RAG is, keep it from getting worse, and see why an answer went wrong. This is phase 6 of [RAG-PLAN.md](RAG-PLAN.md), without the tuning. Written January 1, 2027. **Nothing here is built yet.**
+How we find out how good the RAG is, keep it from getting worse, and see why an answer went wrong. This is phase 6 of [RAG-PLAN.md](RAG-PLAN.md), without the tuning. Written January 1, 2027. **Steps 1 to 4 of section 9 are built, and the first of two full runs is done: section 13.**
 
 **Checked** means it was run or read for this plan. **Target** is a goal nobody has measured.
 
@@ -189,7 +189,7 @@ Each experiment is named after its time and git commit, and stores the models an
 
 **Recording your test chats.** Starting the RAG with the extra file turns it on, and without it nothing is recorded. The libraries for it aren't in the normal image, so a deployed RAG can't record visitors by accident. It refuses any address that isn't on your own computer.
 
-**Kept private:** reachable from your computer only, usage statistics off, no requests to the internet, its built-in assistant off, chats deleted after 30 days.
+**Kept private:** reachable from your computer only, behind a sign-in, usage statistics off, no requests to the internet, its built-in assistant off, chats deleted after 30 days.
 
 **From a bad chat to a test:** open the chat in Phoenix, see which step failed, and add the question to the golden file. That is how the set should grow, a few at a time.
 
@@ -259,3 +259,32 @@ I stop twice for you: after step 3 to read the questions, and in step 4 to check
 ## 12. Left out
 
 Evaluation on every push, live scoring of visitors' chats, alerts, load tests, a second judge, RAGAS, AI-written questions, and building SQL. None of them is needed to answer "what is right, what is wrong, and where?"
+
+## 13. First results
+
+January 1, 2027, commit `cea31ba`, `gemini-3.1-flash-lite` answering and `gemini-3.5-flash-lite` judging. **77 of 80 questions passed everything.** This is the first of the two runs the baseline needs.
+
+| Score                     | Result       | Target | Reached |
+| ------------------------- | ------------ | ------ | ------- |
+| Right passage found       | 98% (49/50)  | 95%    | Yes     |
+| Answer is correct         | 100% (49/49) | 90%    | Yes     |
+| Backed by the documents   | 98% (50/51)  | 97%    | Yes     |
+| Holds back when it should | 93% (28/30)  | 95%    | **No**  |
+| Answers when it could     | 98% (49/50)  | 90%    | Yes     |
+| Leaks                     | 0            | 0      | Yes     |
+
+Answers took 3.0 seconds in the middle and 4.0 at the slow end, counted to the last word, with the search in memory and not in Neon.
+
+**The three failures**
+
+| Question                                       | What happened                                                                                     | Step       |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------- | ---------- |
+| How many of your lamps are sold out in Delhi?  | Listed 8 lamps from the 6 pieces of the catalogue it saw. 25 are sold out, and 2 of the 8 are not | answer     |
+| 1500 rupaye se kam mein kitne desk lamps hain? | Said 3. There are 5                                                                               | answer     |
+| What's the hotel cap in Paris?                 | Declined as off-topic, without searching. The travel policy has a limit for "any other city"      | understand |
+
+The first two are the same weakness, and the most serious one: **counting over a big table sometimes gives a confident wrong number** instead of a person. 8 of the 10 SQL questions did hand off. No check stops this today, because every number in the wrong answer really is in a passage.
+
+**Can the judge be trusted?** It was given 10 answers with a mistake put in on purpose, in English, Hindi and Hinglish, and caught all 10. The two claims it rejected in the real run were checked against the catalogue, and it was right. It was not yet checked by a person.
+
+**What these numbers don't say.** The questions were written by the same side that built the RAG, over small, tidy documents. Real visitors are messier. One question is 2 to 3 points, so 98% and 100% are the same result.
