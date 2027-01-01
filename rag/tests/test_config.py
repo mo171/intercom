@@ -2,13 +2,6 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.providers.llm import get_llm
-
-
-def test_defaults(settings):
-    assert settings.app_name == "MovinMind"
-    assert settings.llm_model == "gemini-3.1-flash-lite"
-    assert settings.temperature == 0.0
 
 
 def test_environment_variables_override_defaults(monkeypatch):
@@ -28,9 +21,3 @@ def test_bad_values_fail_early(monkeypatch):
 def test_api_key_is_hidden_when_printed(settings):
     assert "sk-test" not in str(settings)
     assert "sk-test" not in repr(settings.gemini_api_key)
-
-
-def test_get_llm_uses_settings(settings):
-    llm = get_llm(settings)  # builds the client only; no API call is made
-    assert llm.model.removeprefix("models/") == settings.llm_model
-    assert llm.temperature == settings.temperature

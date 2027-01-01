@@ -125,7 +125,8 @@ def test_a_bad_key_setting_stops_the_server(value):
 def test_the_website_s_own_signer_makes_passes_we_accept(tmp_path):
     """packages/rag/src/pass.ts, run for real: both sides must agree on every claim."""
     node, folder = shutil.which("node"), ROOT.parent / "packages" / "rag"
-    if node is None or not (folder / "node_modules" / "jose").exists():
+    if not os.environ.get("CI") and (
+            node is None or not (folder / "node_modules" / "jose").exists()):
         pytest.skip("needs Node and `pnpm install`")
     script = ("import { signRagPass } from './src/pass.ts';"
               f"console.log(await signRagPass({{ workspaceId: '{SHOP}', purpose: 'suggest', "

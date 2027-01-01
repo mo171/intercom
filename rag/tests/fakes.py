@@ -11,8 +11,8 @@ swap the paid, slow, random parts for free, fast, repeatable ones:
     GeminiEmbeddings          KeywordEmbeddings       similar words → similar vectors
     the hybrid retriever      FixedRetriever          the passages; the queries it got
 
-A fake is only useful if it behaves like the real thing on what your code relies on.
-tests/test_contracts.py runs the SAME checks on a fake and on the real provider.
+A fake is only useful if it behaves like the real thing on what your code relies on. Whether the
+real model still does is what the evaluation finds out (evals/run.py).
 """
 
 import asyncio
@@ -60,11 +60,6 @@ def answer_json(answer: str, *quotes: tuple[int, str], missing: str = "") -> str
                        "answer": "" if missing else answer}, ensure_ascii=False)
 
 
-def tool_call(name: str, call_id: str = "c1", **args) -> AIMessage:
-    """An AI message that asks for one tool call (the agent, Section 9)."""
-    return AIMessage("", tool_calls=[{"name": name, "args": args, "id": call_id}])
-
-
 # ---------------------------------------------------------------
 # Chat models
 # ---------------------------------------------------------------
@@ -88,7 +83,7 @@ class ScriptedLLM(BaseChatModel):
 
         llm = ScriptedLLM(replies=["documents", answer_json("24 days [1].")])
 
-    A reply may be text, an AIMessage (tool calls) or an exception, which is RAISED:
+    A reply may be text, an AIMessage (with its usage) or an exception, which is RAISED:
     a timeout on the first call, an answer on the second.
 
     Why not LangChain's FakeListChatModel? When it runs out of replies it starts over at
@@ -100,7 +95,6 @@ class ScriptedLLM(BaseChatModel):
 
     replies: list[Any]
     calls: list[list[BaseMessage]] = Field(default_factory=list)
-    tools: list = Field(default_factory=list)  # what bind_tools was given (the agent)
 
     def _next(self, messages) -> AIMessage:
         if len(self.calls) >= len(self.replies):
@@ -122,10 +116,6 @@ class ScriptedLLM(BaseChatModel):
             yield ChatGenerationChunk(message=AIMessageChunk(reply.text[start:start + PIECE]))
         yield ChatGenerationChunk(message=AIMessageChunk(  # the usage comes last
             "", usage_metadata=reply.usage_metadata, response_metadata=reply.response_metadata))
-
-    def bind_tools(self, tools, **kwargs):
-        self.tools = list(tools)
-        return self  # the tool calls themselves are in the script
 
     def with_structured_output(self, schema, **kwargs):
         raise NotImplementedError
@@ -219,11 +209,6 @@ class KeywordEmbeddings(Embeddings):
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return [self.embed_query(t) for t in texts]
-
-
-def cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b, strict=True))
-    return dot / (math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b)))
 
 
 # ---------------------------------------------------------------

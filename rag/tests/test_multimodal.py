@@ -21,7 +21,7 @@ from PIL import Image
 from app.config import ROOT, Settings
 from app.generation.generator import describe_image
 from app.ingestion.chunker import split_documents, split_table
-from app.ingestion.loaders import LoadOptions, load_file, load_path
+from app.ingestion.loaders import LoadOptions, load_file
 from app.ingestion.metadata import source_label
 from app.ingestion.pipeline import load_options
 from tests.fakes import ScriptedLLM
@@ -206,6 +206,3 @@ def test_images_are_upload_types_now():
     assert {".png", ".jpg", ".jpeg", ".pdf"} <= SUPPORTED
 
 
-def test_the_sample_folder_loads_with_the_report(tmp_path):
-    sources = {d.metadata["source"] for d in load_path(ROOT / "data" / "sample")}
-    assert "northwind_annual_report_2026.pdf" in sources

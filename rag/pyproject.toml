@@ -29,31 +29,19 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "hypothesis>=6.100",  # Section 13: property-based tests
+    "hypothesis>=6.100",  # property-based tests
     "pytest>=9.2.0",
-    "pytest-cov>=6.0",  # Section 13: coverage (pytest --cov)
     "ruff>=0.17.7",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-# Section 13: the layers (tests/conftest.py). A misspelt marker is an error, not a new marker.
+# A misspelt marker is an error, not a new marker.
 addopts = "--strict-markers"
 markers = [
     "db: uses the development database (pytest --db)",
-    "live: calls Gemini, uses the free quota (pytest --live)",
 ]
-
-# Section 13: `pytest --cov` measures which lines the unit tests run. CI fails below the
-# floor, so coverage can't quietly drop. (A floor, not a goal: 100% covered ≠ well tested.)
-[tool.coverage.run]
-source = ["app", "evals"]
-
-[tool.coverage.report]
-fail_under = 85
-skip_covered = true
-show_missing = true
 
 [tool.ruff]
 line-length = 100

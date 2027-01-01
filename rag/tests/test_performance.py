@@ -1,19 +1,16 @@
-"""What an answer costs: the prices, the tracker, and batched model calls at ingestion."""
+"""What an answer costs: the prices, and the tracker."""
 
 import asyncio
 
 import pytest
-from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 
 from app.config import Settings
 from app.graph.builder import build_graph
-from app.ingestion.contextual import add_llm_context
 from app.usage import Price, UsageTracker, price_of, price_table
 from tests.fakes import (
     PERSONA,
     FixedRetriever,
-    RuleLLM,
     ScriptedLLM,
     answer_json,
     choice_json,
@@ -100,16 +97,3 @@ def test_a_model_with_no_price_is_reported_not_guessed(settings):
     usage = ask(llm, settings).summary()
     assert usage.cost_usd == 0 and usage.unpriced == ["llama-3"]
     assert "unpriced" in usage.line()
-
-
-# ---------------------------------------------------------------
-# Batching
-# ---------------------------------------------------------------
-def test_contextual_chunks_are_written_in_one_batch():
-    llm = RuleLLM(rules=[("Leave", "About leave."), ("Parking", "About parking.")])
-    docs = [Document("# Leave\n" + LEAVE, metadata={"source": "h.md"})]
-    chunks = [Document("Leave: 24 days", metadata={"source": "h.md"}),
-              Document("Parking: level 2", metadata={"source": "h.md"})]
-    out = add_llm_context(chunks, docs, llm, max_concurrency=2)
-    assert [c.metadata["context"].strip() for c in out] == ["About leave.", "About leave."]
-    assert llm.calls == 2

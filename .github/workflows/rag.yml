@@ -1,0 +1,59 @@
+name: RAG
+
+# Everything here is free and gives the same result every time: no AI calls, no secrets, no
+# database. Whether the answers are GOOD is measured on a developer's computer instead
+# (docs/EVAL-PLAN.md).
+on:
+  push:
+    branches: [main]
+    paths: ["rag/**", "packages/rag/**", ".github/workflows/rag.yml"]
+  pull_request:
+    paths: ["rag/**", "packages/rag/**", ".github/workflows/rag.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rag-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, tests, search and attacks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rag
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.12.13"
+          python-version: "3.12" # as in rag/Dockerfile
+          cache-dependency-glob: rag/uv.lock
+      # One test signs a pass with the website's own code, to prove both sides agree
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 24
+      - name: Install
+        run: |
+          uv sync --locked
+          pnpm --dir .. install --frozen-lockfile --filter @movindesk/rag
+
+      # Each check runs even if an earlier one failed, so one push shows every problem
+      - name: Lint
+        run: uv run --locked ruff check --output-format=github .
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: uv run --locked pytest -q
+      - name: "Search check: keyword search still finds the golden answers"
+        if: ${{ !cancelled() }}
+        run: uv run --locked python -m evals.run --free --gate
+      - name: "Attack check: tricks are caught, honest questions get through"
+        if: ${{ !cancelled() }}
+        run: uv run --locked python -m evals.attacks --gate

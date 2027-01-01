@@ -145,10 +145,12 @@ curl -N localhost:8000/v1/answer -H "Authorization: Bearer $PASS" \
 
 ## Check it
 
+GitHub runs the free checks when something in `rag/` or `packages/rag/` changes
+(`.github/workflows/rag.yml`). The `--db` tests and the real evaluation are run by hand.
+
 ```bash
 uv run pytest                      # offline, on fake models: free
 uv run pytest --db                 # the store on the development database, too
-uv run pytest --live tests/live   # 13 real questions to Gemini, 3 minutes
 uv run ruff check .
 uv run python -m evals.run --free  # keyword search only, no model
 uv run python -m evals.attacks     # the injection rules
