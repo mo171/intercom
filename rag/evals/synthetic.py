@@ -74,9 +74,9 @@ def draft_questions(llm: BaseChatModel, chunks: list[Document], per_chunk: int =
                 dropped += 1  # the quote isn't in the chunk: the model made it up
                 continue
             kept.append(Example(
-                id=slug(draft.question, taken), kind="synthetic", question=draft.question,
-                reference=draft.answer, evidence=[draft.quote.strip()],
-                sources=[Path(chunk.metadata.get("source", "")).name]))
+                id=slug(draft.question, taken), workspace="northwind", group="fact",
+                question=draft.question, outcome="answered", reference=draft.answer,
+                evidence=[draft.quote.strip()]))
     return kept, dropped
 
 

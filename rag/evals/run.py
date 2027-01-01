@@ -14,9 +14,9 @@ Every run writes evals/reports/<time>-<mode>.json: the settings, the summary and
 question's answer and scores. Two reports + --compare = "what did my change do?".
 
 Two modes, because a gate you can't afford to run won't be run:
-  free   chunks data/sample and searches it with BM25 keywords. No embeddings, no LLM:
+  free   chunks the documents and searches them with BM25 keywords. No embeddings, no LLM:
          runs on every pull request, even from a fork with no secrets.
-  full   ingests data/sample like the app does (embeddings, image descriptions), builds
+  full   ingests the documents like the app does (embeddings, image descriptions), builds
          the graph from .env, asks every question, and judges the answers. About 6 LLM
          calls per question: free on Gemini's free tier, within its daily limit.
 """
@@ -30,12 +30,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from app.config import ROOT, Settings, get_settings
-from app.generation.prompts import Persona
 from app.usage import UsageTracker, price_table
-from evals.dataset import DEFAULT_DATASET, Example, load_dataset
+from evals.dataset import DEFAULT_DATASET, WORKSPACES, Example, load_dataset
 from evals.metrics import compare, gate, score_example, summarize
 
-SAMPLE = ROOT / "data" / "sample"
 REPORTS = ROOT / "evals" / "reports"
 BASELINE = ROOT / "evals" / "baseline.json"
 CANDIDATES = 20  # free mode: how many BM25 results count as "candidates"
@@ -44,58 +42,53 @@ CANDIDATES = 20  # free mode: how many BM25 results count as "candidates"
 SNAPSHOT = ["llm_model", "embedding_model", "chunk_strategy", "chunk_size", "chunk_overlap",
             "pdf_parser", "image_descriptions", "contextual_chunks", "fetch_k",
             "top_k", "min_relevance", "max_retries", "judge_model", "max_answer_tokens"]
-RETRIEVAL = ("id", "kind", "hit", "recall", "rr", "candidate_recall")
+RETRIEVAL = ("id", "group", "hit", "recall", "rr", "candidate_recall")
 
 
 # ---------------------------------------------------------------
 # Running the questions
 # ---------------------------------------------------------------
 def applies(example: Example, settings: Settings, mode: str) -> bool:
-    """Free mode can only search the documents; image questions need image descriptions.
-    The database questions wait for version 2, when SQL is connected."""
-    if example.route == "database":
-        return False
+    """Free mode only measures the search, and only by keywords: a Hindi question shares no word
+    with an English page, and a follow-up means nothing without the model that completes it."""
     if example.needs == "image_descriptions" and (
             mode == "free" or settings.image_descriptions == "off"):
         return False
-    return mode == "full" or (example.route == "documents" and bool(example.evidence))
+    return mode == "full" or (
+        bool(example.evidence) and example.group not in ("hindi", "follow-up"))
 
 
 def run_free(examples: list[Example], settings: Settings) -> list[dict]:
-    """Keyword search over the sample documents: the retrieval metrics, for free."""
+    """Keyword search over each workspace's documents: the retrieval metrics, for free."""
     from app.ingestion.pipeline import chunk_path
     from app.retrieval.keywords import BM25
 
-    bm25 = BM25(chunk_path(SAMPLE, settings))
+    bm25 = {name: BM25(chunk_path(folder, settings))
+            for name, (folder, _) in WORKSPACES.items()}
     rows = []
     for example in examples:
-        found = [doc.page_content for doc in bm25.search(example.question, CANDIDATES)]
-        result = {"candidates": found, "contexts": found[:settings.top_k],
-                  "route": example.route}
-        row = score_example(example, result)
+        found = [doc.page_content
+                 for doc in bm25[example.workspace].search(example.question, CANDIDATES)]
+        row = score_example(example, {"candidates": found, "contexts": found[:settings.top_k]})
         rows.append({key: row[key] for key in RETRIEVAL if key in row})
     return rows
 
 
-PERSONA = Persona("Ava", "Northwind Labs")
-ROUTES = {"support_question": "documents", "small_talk": "chat"}  # the dataset's words
-
-
-def ask(graph, question: str, prices=None, scope=None, run=asyncio.run) -> tuple[dict, list]:
+def ask(graph, example: Example, prices=None, scope=None, run=asyncio.run) -> tuple[dict, list]:
     """One question through the graph. Returns (result, the passages it was answered from).
 
     `run`: runs the coroutine. A real model's client belongs to one event loop, so a whole
     evaluation passes the same asyncio.Runner's run."""
     tracker = UsageTracker()
-    state = run(graph.ainvoke({"message": question, "persona": PERSONA, "scope": scope,
-                               "markers": True}, {"callbacks": [tracker]}))
+    state = run(graph.ainvoke({
+        "message": example.question, "history": example.turns,
+        "persona": WORKSPACES[example.workspace][1], "scope": scope, "markers": True},
+        {"callbacks": [tracker]}))
     usage = tracker.summary(prices)
     documents = state.get("documents") or []
     result = {
-        "route": ROUTES.get(state["kind"], state["kind"]),
         "answer": state.get("text", ""),
         "outcome": state["outcome"],
-        "answerable": state["outcome"] in ("answered", "small_talk"),
         # Only quotes that are really in their passage get this far
         "citations": [{"quote": c["quote"], "verified": True}
                       for c in state.get("citations") or []],
@@ -110,17 +103,16 @@ def ask(graph, question: str, prices=None, scope=None, run=asyncio.run) -> tuple
     return result, documents
 
 
-def index_folder(folder: Path, settings: Settings, llm, embeddings):
-    """Every file in `folder`, indexed as the service does it, in an in-memory store."""
+def index_folder(folder: Path, settings: Settings, llm, embeddings, store):
+    """Every file in `folder`, indexed as the service does it, in a workspace of its own."""
     from app.ingestion.indexer import Indexer
     from app.store.files import StoredFile
-    from app.store.memory import MemoryStore
 
     class Folder:
         def read(self, key: str, max_bytes: int) -> StoredFile:
             return StoredFile((folder / Path(key).name).read_bytes(), None)
 
-    store, workspace, chunks = MemoryStore(), uuid4(), 0
+    workspace, chunks = uuid4(), 0
     indexer = Indexer(store, Folder(), embeddings, settings, llm)
     for path in sorted(folder.iterdir()):
         source = store.add_source(workspace, path.name, storage_key=f"{workspace}/{path.name}")
@@ -128,23 +120,26 @@ def index_folder(folder: Path, settings: Settings, llm, embeddings):
         if result.status != "ready":
             raise RuntimeError(f"{path.name}: {result.error}")
         chunks += result.chunks
-    return store, workspace, chunks
+    return workspace, chunks
 
 
 def run_full(examples: list[Example], settings: Settings, judge: bool, show: bool) -> list[dict]:
-    """The real pipeline, built from settings, on a fresh in-memory copy of data/sample."""
+    """The real pipeline, built from settings, on a fresh in-memory copy of the documents."""
     from app.graph.builder import build_graph
     from app.providers.embeddings import get_embeddings
     from app.providers.llm import get_llm
     from app.retrieval.retriever import ScopedRetriever
     from app.store import Scope
+    from app.store.memory import MemoryStore
     from evals.judge import judge_answer
 
     llm, embeddings = get_llm(settings), get_embeddings(settings)
     judge_llm = get_llm(settings, settings.judge_model or None) if judge else None
-    print(f"Indexing {shown(SAMPLE)} ...", flush=True)
-    store, workspace, chunks = index_folder(SAMPLE, settings, llm, embeddings)
-    scope = Scope(workspace)
+    store, scopes, chunks = MemoryStore(), {}, 0
+    for name, (folder, _) in WORKSPACES.items():
+        print(f"Indexing {name} ...", flush=True)
+        workspace, count = index_folder(folder, settings, llm, embeddings, store)
+        scopes[name], chunks = Scope(workspace), chunks + count
     retriever = ScopedRetriever(store=store, embeddings=embeddings, k=settings.fetch_k)
     graph = build_graph(retriever, llm, settings)
     prices = price_table(settings.model_prices)
@@ -154,13 +149,14 @@ def run_full(examples: list[Example], settings: Settings, judge: bool, show: boo
     rows, runner = [], asyncio.Runner()
     for number, example in enumerate(examples, start=1):
         try:
-            result, documents = ask(graph, example.question, prices, scope, runner.run)
+            result, documents = ask(
+                graph, example, prices, scopes[example.workspace], runner.run)
         except Exception as error:  # noqa: BLE001 - one failure shouldn't stop the run
             result, documents = {"error": f"{type(error).__name__}: {error}"[:300]}, []
         row = score_example(example, result)
         if judge_llm is not None:
             row |= judge_answer(judge_llm, example, result, documents)
-        row |= {"question": example.question, "route": result.get("route"),
+        row |= {"question": example.question, "outcome": result.get("outcome"),
                 "answer": result.get("answer", ""),
                 "contexts": result.get("contexts", []),
                 "seconds": result.get("seconds"), "cost_usd": result.get("cost_usd"),
@@ -181,7 +177,7 @@ def shown(path: Path) -> str:
 
 def mark(row: dict) -> str:
     """✓ when every check on this question passed, ✗ otherwise."""
-    checks = [row.get(k) for k in ("hit", "answer_correct", "refused", "route_ok")]
+    checks = [row.get(k) for k in ("hit", "answer_correct", "ending")]
     return "✗" if row.get("error") or any(v == 0 for v in checks if v is not None) else "✓"
 
 
@@ -242,8 +238,8 @@ def print_failures(rows: list[dict]) -> None:
     for row in failed:
         why = [name for key, name in (("hit", "evidence not retrieved"),
                                       ("answer_correct", "facts missing"),
-                                      ("refused", "answered an unanswerable question"),
-                                      ("route_ok", "wrong route")) if row.get(key) == 0]
+                                      ("ending", f"ended as {row.get('outcome')}"))
+               if row.get(key) == 0]
         print(f"  {row['id']:<22} {row.get('error') or ', '.join(why)}")
 
 

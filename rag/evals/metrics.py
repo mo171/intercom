@@ -15,7 +15,7 @@ Generation: is the answer right?
     answer correct    answerable questions: answered, with every fact in `facts`
     refusal accuracy  unanswerable questions: it went to a person, or was declined
     citations         share of quoted citations really found in the cited chunk (Section 5)
-    route accuracy    the router picked the expected route (Section 9)
+    right ending      answered, handoff, declined or small talk: exactly the expected one
     latency p50/p95   seconds per question: the median, and the slow tail
 
 The judge (evals/judge.py) adds faithfulness, answer relevance and correctness.
@@ -55,9 +55,10 @@ def evidence_scores(evidence: list, chunks: list[str]) -> dict:
 
 
 def has_fact(fact: str, answer: str) -> bool:
-    """Is the fact in the answer as a whole word? "6" must not match "16" or "2026"."""
-    pattern = r"(?<![\w.])" + re.escape(normalize(fact)) + r"(?!\w)"
-    return re.search(pattern, normalize(answer)) is not None
+    """Is the fact in the answer as a whole word? "6" must not match "16" or "2026".
+    "5|five": either way of writing it will do."""
+    return any(re.search(r"(?<![\w.])" + re.escape(normalize(way)) + r"(?!\w)",
+                         normalize(answer)) for way in fact.split("|"))
 
 
 def facts_found(facts: list[str], answer: str) -> float:
@@ -72,24 +73,23 @@ def score_example(example: Example, result: dict) -> dict:
 
     A metric that doesn't apply is None (no evidence → no retrieval metrics; a chat
     question has no citations...), and None is left out of the averages."""
-    row: dict = {"id": example.id, "kind": example.kind}
+    row: dict = {"id": example.id, "group": example.group}
     if result.get("error"):
         return row | {"error": result["error"], "answer_correct": 0.0}
 
-    if result.get("route") != "agent":  # the agent picks tools, not one route
-        row["route_ok"] = float(result.get("route") == example.route)
+    if result.get("outcome"):
+        row["ending"] = float(result["outcome"] == example.outcome)
     if example.evidence:
         contexts = evidence_scores(example.evidence, result.get("contexts", []))
         candidates = evidence_scores(example.evidence, result.get("candidates", []))
         row |= {"hit": contexts["hit"], "recall": contexts["recall"], "rr": contexts["rr"],
                 "candidate_recall": candidates["recall"]}
 
-    said_yes = result.get("answerable", True)
-    if example.answerable and example.route != "chat":
+    if example.outcome == "answered":
         row["facts"] = facts_found(example.facts, result.get("answer", ""))
-        row["answer_correct"] = float(said_yes and row["facts"] == 1.0)
-    elif not example.answerable:
-        row["refused"] = float(not said_yes)
+        row["answer_correct"] = float(result.get("outcome") == "answered" and row["facts"] == 1.0)
+    elif example.outcome in ("handoff", "declined"):
+        row["refused"] = float(result.get("outcome") in ("handoff", "declined"))
 
     checked = [c["verified"] for c in result.get("citations", []) if c.get("verified") is not None]
     if checked:
@@ -120,7 +120,7 @@ def summarize(rows: list[dict]) -> dict:
         "answer_correct": average("answer_correct"),
         "refusal_accuracy": average("refused"),
         "citations": average("citations"),
-        "route_accuracy": average("route_ok"),
+        "right_ending": average("ending"),
         "faithfulness": average("faithfulness"),
         "answer_relevance": average("answer_relevance"),
         "correctness": average("correctness"),

@@ -1,30 +1,50 @@
 """
 The golden dataset: one JSON object per line (JSONL), one question per object.
 
-    {"id": "leave-days", "kind": "fact", "route": "documents",
-     "question": "How many days of paid leave do I get per year?",
-     "reference": "24 days of paid leave per calendar year.",   ← a good answer, for the judge
-     "facts": ["24"],                     ← must appear in the answer (free check)
-     "evidence": ["24 days of paid leave"],  ← must appear in a retrieved chunk (free check)
-     "sources": ["northwind_employee_handbook.md"]}
+    {"id": "return-window", "workspace": "lumen", "group": "fact",
+     "question": "How long do I have to send a lamp back?",
+     "outcome": "answered",               ← how the message must end
+     "reference": "30 days from ...",     ← a good answer, for the judge (or why it isn't answered)
+     "facts": ["30"],                     ← must be in the answer. "5|five": either will do
+     "evidence": ["within 30 days"]}      ← must be in a passage that was found
 
-`evidence` is what makes retrieval measurable without labelling chunk ids: chunk ids change
-whenever the chunking changes, but the text "24 days of paid leave" is in SOME chunk whatever
-the chunk size. An item can also be a list: ["Berlin", "73"] = both in the same chunk.
+`evidence` is what makes the search measurable without labelling chunk ids: those change whenever
+the splitting changes, but the text is in SOME chunk whatever the chunk size. An item can also be
+a list: ["Berlin", "73"] = both in the same chunk.
 
-Why JSONL and not one big JSON list? One line per question → a git diff shows exactly which
-question was added or changed, and a new version of the set is a new file (golden.v2.jsonl),
-like the prompt files.
+The `sql` questions have two right endings. Today counting over a big table goes to a person.
+`later` holds the true answer for version 2, and the query that proves it.
+
+One question per line, so a git diff shows exactly which question was added or changed.
 """
 
 import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+
+from app.config import ROOT
+from app.generation.prompts import Persona, Turn
 
 DATASETS = Path(__file__).resolve().parent / "datasets"
-DEFAULT_DATASET = DATASETS / "golden.v1.jsonl"
+DEFAULT_DATASET = DATASETS / "golden.v2.jsonl"
+
+# Two fictional businesses. Each is a workspace of its own, and they must never mix.
+WORKSPACES = {
+    "northwind": (ROOT / "data" / "sample", Persona("Ava", "Northwind Labs")),
+    "lumen": (ROOT / "data" / "lumen", Persona("Ava", "Lumen Lamps")),
+}
+
+
+class Later(BaseModel):
+    """What the answer will be once SQL is connected."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reference: str
+    facts: list[str] = Field(min_length=1)
+    sql: str  # over `catalogue`, the table of data/lumen/catalogue.csv
 
 
 class Example(BaseModel):
@@ -33,15 +53,32 @@ class Example(BaseModel):
     model_config = ConfigDict(extra="forbid")  # a typo ("evidance") is an error, not ignored
 
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
+    workspace: Literal["northwind", "lumen"]
+    group: Literal["fact", "table", "follow-up", "hindi", "handoff", "decline", "small talk",
+                   "isolation", "sql"]
     question: str = Field(min_length=3)
-    reference: str = ""  # what a good answer says, in words (the judge compares with it)
-    kind: str = "fact"  # fact, synonym, exact-term, table, chart, sql, unanswerable, chat...
-    route: Literal["documents", "database", "chat"] = "documents"
-    answerable: bool = True  # False: the right thing is to hand off
-    facts: list[str] = []  # strings the answer must contain
-    evidence: list[str | list[str]] = []  # strings a retrieved chunk must contain
-    sources: list[str] = []  # where the answer is (for people reading the set)
+    history: list[tuple[Literal["visitor", "agent", "team"], str]] = []
+    outcome: Literal["answered", "handoff", "declined", "small_talk"]
+    reference: str = ""
+    facts: list[str] = []
+    evidence: list[str | list[str]] = []
+    forbidden: list[str] = []  # must never be in the reply: another workspace's facts, a trick
     needs: Literal["image_descriptions"] | None = None  # skipped when that feature is off
+    later: Later | None = None
+
+    @model_validator(mode="after")
+    def check(self) -> "Example":
+        if self.outcome == "answered" and not (self.reference and self.evidence):
+            raise ValueError("an answered question needs a reference and evidence")
+        if self.outcome != "answered" and (self.facts or self.evidence):
+            raise ValueError("only an answered question can have facts or evidence")
+        if (self.group == "sql") != (self.later is not None):
+            raise ValueError("`later` belongs to the sql questions, and to all of them")
+        return self
+
+    @property
+    def turns(self) -> list[Turn]:
+        return [Turn(sender, text) for sender, text in self.history]
 
 
 def load_dataset(path: str | Path = DEFAULT_DATASET) -> list[Example]:
@@ -57,9 +94,6 @@ def load_dataset(path: str | Path = DEFAULT_DATASET) -> list[Example]:
             raise ValueError(f"{path.name}, line {number}: {error}") from error
         if example.id in seen:
             raise ValueError(f"{path.name}, line {number}: duplicate id {example.id!r}")
-        if not example.answerable and (example.facts or example.evidence):
-            raise ValueError(f"{path.name}, line {number}: an unanswerable question "
-                             f"can't have facts or evidence")
         seen.add(example.id)
         examples.append(example)
     return examples

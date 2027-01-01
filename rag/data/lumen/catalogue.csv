@@ -1,0 +1,151 @@
+sku,name,type,colour,price_inr,watts,cordless,stock_mumbai,stock_delhi,stock_bengaluru
+LL-2001,Quill pendant,pendant,terracotta,1799,12,no,7,16,7
+LL-2002,Juno outdoor lamp,outdoor lamp,sage,3179,12,no,17,17,2
+LL-2003,Saffron outdoor lamp,outdoor lamp,black,5709,12,yes,3,28,27
+LL-2004,Mira pendant,pendant,navy,5209,9,no,2,6,0
+LL-2005,Comet desk lamp,desk lamp,brass,4419,5,no,12,0,33
+LL-2006,Ember floor lamp,floor lamp,sage,6379,15,no,33,12,36
+LL-2007,Tara pendant,pendant,sage,3099,12,no,38,33,0
+LL-2008,Nova outdoor lamp,outdoor lamp,black,5079,12,no,39,0,6
+LL-2009,Smart Arc night light,night light,brass,519,1,no,0,0,22
+LL-2010,Comet pendant,pendant,black,6419,12,no,26,0,26
+LL-2011,Banyan desk lamp,desk lamp,sage,2379,7,no,0,9,39
+LL-2012,Willow night light,night light,white,679,1,no,31,33,19
+LL-2013,Mira desk lamp,desk lamp,black,1189,7,no,33,32,3
+LL-2014,Willow outdoor lamp,outdoor lamp,white,2189,12,no,17,28,4
+LL-2015,Nova floor lamp,floor lamp,navy,2459,15,no,10,12,24
+LL-2016,Comet night light,night light,navy,1089,2,yes,13,7,33
+LL-2017,Lotus pendant,pendant,navy,5369,12,no,0,4,15
+LL-2018,Comet wall light,wall light,white,3009,7,no,8,0,0
+LL-2019,Halo pendant,pendant,brass,2029,12,no,31,30,24
+LL-2020,Ember night light,night light,navy,649,1,no,35,9,3
+LL-2021,Onyx desk lamp,desk lamp,navy,869,5,no,38,29,4
+LL-2022,Nova desk lamp,desk lamp,navy,2569,7,no,5,22,17
+LL-2023,Nova pendant,pendant,white,2419,12,no,0,0,36
+LL-2024,Smart Arc desk lamp,desk lamp,navy,2159,9,yes,19,0,0
+LL-2025,Cinder floor lamp,floor lamp,navy,2639,9,no,30,30,34
+LL-2026,Monsoon floor lamp,floor lamp,brass,3289,15,no,32,8,7
+LL-2027,Saffron floor lamp,floor lamp,white,6999,12,no,28,26,3
+LL-2028,Coral night light,night light,brass,599,1,yes,35,27,34
+LL-2029,Pebble outdoor lamp,outdoor lamp,sage,5719,12,yes,24,16,27
+LL-2030,Onyx floor lamp,floor lamp,navy,5499,15,no,21,28,28
+LL-2031,Dune desk lamp,desk lamp,white,1669,5,no,0,16,0
+LL-2032,Dune outdoor lamp,outdoor lamp,terracotta,5129,12,no,26,0,36
+LL-2033,Ember desk lamp,desk lamp,white,1779,7,no,19,13,7
+LL-2034,Indigo floor lamp,floor lamp,black,7569,12,no,18,20,25
+LL-2035,Nova night light,night light,brass,499,2,yes,26,11,19
+LL-2036,Orbit desk lamp,desk lamp,sage,2759,7,no,13,0,22
+LL-2037,Monsoon night light,night light,black,1029,1,yes,20,9,11
+LL-2038,Juno wall light,wall light,white,1889,7,no,14,0,20
+LL-2039,Tara outdoor lamp,outdoor lamp,navy,6909,12,no,39,3,19
+LL-2040,Indigo pendant,pendant,sage,1969,12,no,7,34,0
+LL-2041,Saffron wall light,wall light,sage,2339,9,no,24,17,0
+LL-2042,Monsoon pendant,pendant,brass,5949,9,no,0,8,0
+LL-2043,Kite floor lamp,floor lamp,brass,1749,9,no,1,11,29
+LL-2044,Dune wall light,wall light,brass,3359,7,no,18,26,12
+LL-2045,Saffron desk lamp,desk lamp,black,3149,7,yes,30,31,39
+LL-2046,Cinder desk lamp,desk lamp,brass,2889,9,yes,9,0,14
+LL-2047,Dune floor lamp,floor lamp,black,7399,15,no,0,38,36
+LL-2048,Kite pendant,pendant,navy,3649,12,no,0,19,0
+LL-2049,Aurora wall light,wall light,sage,2449,7,no,23,11,10
+LL-2050,Indigo wall light,wall light,terracotta,3419,5,no,13,19,3
+LL-2051,Tara wall light,wall light,terracotta,1289,5,no,13,29,3
+LL-2052,Lotus night light,night light,sage,359,1,yes,1,32,28
+LL-2053,Lotus desk lamp,desk lamp,black,4369,5,no,38,14,15
+LL-2054,Lotus wall light,wall light,navy,2509,5,no,13,25,29
+LL-2055,Willow desk lamp,desk lamp,black,2169,5,no,0,0,17
+LL-2056,Dune night light,night light,black,1199,2,no,30,1,0
+LL-2057,Banyan floor lamp,floor lamp,terracotta,5959,9,no,0,0,34
+LL-2058,Coral pendant,pendant,brass,3859,9,no,12,37,22
+LL-2059,Fern night light,night light,terracotta,689,2,no,18,10,31
+LL-2060,Comet outdoor lamp,outdoor lamp,white,4149,9,no,6,38,10
+LL-2061,Halo night light,night light,terracotta,379,2,no,33,19,8
+LL-2062,Marble floor lamp,floor lamp,brass,3499,12,no,0,2,26
+LL-2063,Quill floor lamp,floor lamp,white,4959,12,no,34,32,29
+LL-2064,Indigo desk lamp,desk lamp,sage,859,7,yes,0,24,33
+LL-2065,Willow floor lamp,floor lamp,brass,7349,12,no,26,32,25
+LL-2066,Monsoon desk lamp,desk lamp,sage,2609,5,yes,27,34,13
+LL-2067,Fern wall light,wall light,black,1429,9,no,14,20,0
+LL-2068,Coral floor lamp,floor lamp,brass,1539,15,no,38,0,7
+LL-2069,Aurora pendant,pendant,white,4279,12,no,7,0,39
+LL-2070,Saffron pendant,pendant,sage,4479,12,no,23,18,21
+LL-2071,Aurora floor lamp,floor lamp,terracotta,8419,15,no,4,0,36
+LL-2072,Aurora desk lamp,desk lamp,sage,1339,5,no,0,26,12
+LL-2073,Pebble night light,night light,brass,329,1,yes,36,36,15
+LL-2074,Juno pendant,pendant,white,6989,12,no,7,36,27
+LL-2075,Monsoon wall light,wall light,black,2479,5,no,37,19,34
+LL-2076,Kite outdoor lamp,outdoor lamp,black,2149,9,yes,36,12,0
+LL-2077,Kite night light,night light,brass,319,1,yes,0,34,0
+LL-2078,Coral wall light,wall light,sage,2089,9,no,33,37,38
+LL-2079,Tara desk lamp,desk lamp,brass,3799,7,no,6,38,9
+LL-2080,Orbit outdoor lamp,outdoor lamp,brass,6049,7,no,2,0,33
+LL-2081,Halo wall light,wall light,terracotta,3509,5,no,17,26,13
+LL-2082,Smart Arc wall light,wall light,brass,2659,7,no,29,2,36
+LL-2083,Mira wall light,wall light,terracotta,2469,9,no,15,0,0
+LL-2084,Quill desk lamp,desk lamp,white,2769,9,no,13,17,0
+LL-2085,Marble night light,night light,brass,1049,2,yes,31,39,16
+LL-2086,Banyan wall light,wall light,navy,2979,7,no,26,5,19
+LL-2087,Coral desk lamp,desk lamp,white,1729,9,no,0,9,25
+LL-2088,Pebble desk lamp,desk lamp,white,2959,7,no,22,15,25
+LL-2089,Marble outdoor lamp,outdoor lamp,brass,5819,12,yes,2,30,38
+LL-2090,Cinder night light,night light,white,1279,2,no,14,25,22
+LL-2091,Halo desk lamp,desk lamp,brass,2699,7,no,8,13,4
+LL-2092,Onyx pendant,pendant,brass,7409,9,no,0,16,36
+LL-2093,Kite wall light,wall light,white,3329,5,no,33,0,0
+LL-2094,Kite desk lamp,desk lamp,brass,4129,9,no,11,38,17
+LL-2095,Onyx wall light,wall light,brass,1959,5,no,2,27,0
+LL-2096,Comet floor lamp,floor lamp,navy,2039,15,no,38,32,33
+LL-2097,Pebble wall light,wall light,terracotta,2869,7,no,1,0,18
+LL-2098,Cinder wall light,wall light,navy,3849,7,no,12,28,20
+LL-2099,Nova wall light,wall light,black,1579,9,no,39,4,5
+LL-2100,Juno night light,night light,sage,749,2,no,28,23,15
+LL-2101,Pebble pendant,pendant,sage,5189,9,no,21,35,32
+LL-2102,Banyan night light,night light,navy,669,1,no,0,21,1
+LL-2103,Cinder outdoor lamp,outdoor lamp,sage,4069,7,yes,35,16,0
+LL-2104,Pebble floor lamp,floor lamp,brass,3529,12,no,12,29,5
+LL-2105,Halo outdoor lamp,outdoor lamp,sage,3049,12,yes,30,16,13
+LL-2106,Orbit night light,night light,navy,1239,2,no,28,34,35
+LL-2107,Lotus floor lamp,floor lamp,terracotta,5109,15,no,6,38,1
+LL-2108,Quill outdoor lamp,outdoor lamp,black,5539,12,no,8,21,33
+LL-2109,Smart Arc floor lamp,floor lamp,navy,8289,9,no,19,9,16
+LL-2110,Smart Arc outdoor lamp,outdoor lamp,brass,3389,12,yes,38,12,6
+LL-2111,Orbit floor lamp,floor lamp,white,1649,15,no,11,34,14
+LL-2112,Ember outdoor lamp,outdoor lamp,navy,6289,12,no,36,8,33
+LL-2113,Coral outdoor lamp,outdoor lamp,navy,3539,12,no,31,29,18
+LL-2114,Marble desk lamp,desk lamp,terracotta,1259,9,yes,19,5,14
+LL-2115,Willow wall light,wall light,navy,2589,5,no,20,0,33
+LL-2116,Ember wall light,wall light,terracotta,3219,7,no,0,1,1
+LL-2117,Ember pendant,pendant,terracotta,5029,12,no,20,21,31
+LL-2118,Banyan outdoor lamp,outdoor lamp,black,4439,12,no,32,2,38
+LL-2119,Juno desk lamp,desk lamp,terracotta,2109,5,no,27,6,18
+LL-2120,Indigo night light,night light,brass,1149,2,no,26,28,9
+LL-2121,Mira outdoor lamp,outdoor lamp,white,5779,9,no,8,9,25
+LL-2122,Tara night light,night light,terracotta,1099,1,no,1,11,14
+LL-2123,Willow pendant,pendant,navy,2219,9,no,5,0,18
+LL-2124,Monsoon outdoor lamp,outdoor lamp,black,1269,7,yes,25,18,33
+LL-2125,Orbit wall light,wall light,white,759,7,no,0,19,27
+LL-2126,Aurora outdoor lamp,outdoor lamp,navy,6669,12,no,0,24,1
+LL-2127,Aurora night light,night light,white,1219,2,no,32,11,0
+LL-2128,Dune pendant,pendant,terracotta,4309,9,no,16,38,27
+LL-2129,Indigo outdoor lamp,outdoor lamp,black,6509,7,no,0,3,19
+LL-2130,Onyx night light,night light,brass,799,1,yes,0,0,0
+LL-2131,Marble wall light,wall light,white,2619,9,no,24,16,0
+LL-2132,Fern outdoor lamp,outdoor lamp,navy,4319,7,yes,21,10,21
+LL-2133,Smart Arc pendant,pendant,navy,1469,12,no,39,28,20
+LL-2134,Tara floor lamp,floor lamp,white,8219,12,no,32,1,34
+LL-2135,Marble pendant,pendant,terracotta,3299,12,no,25,9,0
+LL-2136,Quill wall light,wall light,terracotta,929,5,no,14,25,4
+LL-2137,Fern pendant,pendant,navy,2369,9,no,27,29,13
+LL-2138,Orbit pendant,pendant,navy,5239,9,no,21,3,21
+LL-2139,Halo floor lamp,floor lamp,sage,6179,15,no,29,0,11
+LL-2140,Mira night light,night light,terracotta,829,2,no,16,20,12
+LL-2141,Banyan pendant,pendant,brass,7259,9,no,15,22,0
+LL-2142,Quill night light,night light,sage,1249,2,yes,34,32,26
+LL-2143,Fern floor lamp,floor lamp,white,4859,12,no,18,29,5
+LL-2144,Saffron night light,night light,sage,429,2,no,36,20,17
+LL-2145,Lotus outdoor lamp,outdoor lamp,brass,3349,7,no,5,5,12
+LL-2146,Onyx outdoor lamp,outdoor lamp,sage,4999,12,yes,17,22,35
+LL-2147,Fern desk lamp,desk lamp,white,4059,9,no,0,10,31
+LL-2148,Juno floor lamp,floor lamp,navy,3569,12,no,30,23,18
+LL-2149,Mira floor lamp,floor lamp,sage,4939,9,no,6,0,29
+LL-2150,Cinder pendant,pendant,brass,5349,9,no,2,31,16

@@ -87,16 +87,14 @@ def judge_answer(llm: BaseChatModel, example: Example, result: dict,
         return {}
     scores: dict = {}
     try:
-        refused = result.get("answerable") is False
+        answered = result.get("outcome") == "answered"
         # Faithfulness: only answers that claim something from passages.
-        if not refused and documents and example.route != "chat":
+        if answered and documents:
             scores |= faithfulness(llm, example.question, documents, answer)
-        # Relevance: a refusal is the RIGHT answer to an unanswerable question, so
-        # rating its relevance would punish good behaviour. Skip those.
-        if example.answerable:
+        # A handoff is the RIGHT ending of some questions: only answers are rated.
+        if answered and example.outcome == "answered":
             scores["answer_relevance"], scores["relevance_reason"] = rating(
                 llm, "judge_relevance", question=example.question, answer=answer)
-        if example.answerable and example.reference and example.route != "chat":
             scores["correctness"], scores["correctness_reason"] = rating(
                 llm, "judge_correctness", question=example.question,
                 reference=example.reference, answer=answer)

@@ -7,19 +7,19 @@
       "mrr": 0.7
     },
     "tolerance": {
-      "hit_rate": 0.045,
-      "recall": 0.045,
-      "mrr": 0.045,
-      "candidate_recall": 0.045
+      "hit_rate": 0.035,
+      "recall": 0.035,
+      "mrr": 0.035,
+      "candidate_recall": 0.035
     },
     "metrics": {
-      "hit_rate": 0.88,
-      "recall": 0.88,
-      "mrr": 0.7867,
-      "candidate_recall": 0.88
+      "hit_rate": 0.9062,
+      "recall": 0.9062,
+      "mrr": 0.8177,
+      "candidate_recall": 0.9062
     },
-    "dataset": "golden.v1.jsonl",
-    "saved": "2026-12-31T19:01:28"
+    "dataset": "golden.v2.jsonl",
+    "saved": "2027-01-01T16:02:21"
   },
   "full": {
     "floors": {
@@ -27,7 +27,6 @@
       "answer_correct": 0.75,
       "refusal_accuracy": 0.8,
       "citations": 0.8,
-      "route_accuracy": 0.85,
       "faithfulness": 0.85,
       "answer_relevance": 0.75,
       "correctness": 0.7
@@ -39,7 +38,6 @@
       "answer_correct": 0.07,
       "refusal_accuracy": 0.1,
       "citations": 0.05,
-      "route_accuracy": 0.05,
       "faithfulness": 0.05,
       "answer_relevance": 0.07,
       "correctness": 0.07
