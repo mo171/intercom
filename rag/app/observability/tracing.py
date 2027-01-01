@@ -7,6 +7,8 @@ words from being recorded by accident:
     the libraries   are not in the normal image, so a deployed service can't record at all
 """
 
+from contextlib import AbstractContextManager
+
 from app.config import Settings
 
 
@@ -27,6 +29,11 @@ class Recorder:
             protocol="http/protobuf", batch=True, set_global_tracer_provider=False, verbose=False)
         self.instrumentor = LangChainInstrumentor()
         self.instrumentor.instrument(tracer_provider=self.provider)
+
+    def paused(self) -> AbstractContextManager:
+        from openinference.instrumentation import suppress_tracing
+
+        return suppress_tracing()
 
     def stop(self) -> None:
         self.instrumentor.uninstrument()

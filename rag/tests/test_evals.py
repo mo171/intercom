@@ -153,8 +153,10 @@ def test_a_good_answer_passes_everything():
 @pytest.mark.parametrize(("item", "result", "verdict", "failed", "reason"), [
     (example(), {"outcome": "handoff", "detail": "not covered", "candidates": ["24 days"]}, {},
      {"answers", "passage_found"}, "found, but not chosen"),
-    (example(), {**GOOD, "contexts": [], "candidates": []}, FINE, {"passage_found"},
+    (example(), {**GOOD, "contexts": ["x"], "candidates": ["x"]}, FINE, {"passage_found"},
      "the search didn't find it"),
+    (example(), {"outcome": "declined", "answer": "I can only..."}, {},
+     {"answers", "passage_found"}, "it never searched"),
     (example(facts=["5"]), GOOD, FINE, {"answer_correct"}, "missing: 5"),
     (example(), GOOD, FINE | {"rating": 3, "reason": "Vague"}, {"answer_correct"}, "Vague"),
     (example(question="कितने दिन?"), GOOD, FINE, {"answer_correct"}, "Latin letters"),

@@ -76,7 +76,8 @@ def score(example: Example, result: dict, verdict: dict) -> dict:
     if example.evidence and not result.get("error"):
         in_candidates = all_found(example.evidence, result.get("candidates", []))
         give("passage_found", all_found(example.evidence, result.get("contexts", [])),
-             "found, but not chosen" if in_candidates else "the search didn't find it")
+             "found, but not chosen" if in_candidates else
+             "the search didn't find it" if result.get("candidates") else "it never searched")
 
     if ended == "answered" and "unsupported" in verdict:
         give("backed", not verdict["unsupported"],

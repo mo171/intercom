@@ -237,7 +237,9 @@ def run_full(examples: list[Example], settings: Settings, recorder: Recorder | N
                     judging.made(2)
                     return judge_answer(judge, example, result, documents)
 
-                verdict = patiently(verdicts)
+                # Its reasons are shown next to the scores: no traces of its own
+                with nullcontext() if recorder is None else recorder.paused():
+                    verdict = patiently(verdicts)
             scores = score(example, result, verdict)
             row |= result | verdict | {"why": scores.pop("why"), "scores": scores}
             done(row)
