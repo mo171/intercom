@@ -1,34 +1,28 @@
 """
-The metrics. Plain Python, no LLM: free, fast, and the same every run.
+The scores. Plain Python around two AI verdicts (evals/judge.py).
 
-Retrieval: did the search find the chunk with the answer?  (needs `evidence`)
-    hit rate     share of questions where a final chunk contains the evidence
-    recall@k     share of the evidence items found in the final k chunks
-                 (it differs from hit rate on questions with 2+ items: "meal AND hotel")
-    MRR          mean reciprocal rank: 1 if the evidence is in the 1st chunk, 1/2 if
-                 in the 2nd... rewards putting the answer FIRST
-    candidate recall  recall@k over everything the search returned, BEFORE the reranker:
-                 low here = the search missed it; high here but low recall@k = the
-                 reranker threw it away. Two numbers tell you WHICH step to fix.
+    score            counted over                               low means: look at
+    passage_found    questions with `evidence`                  the search, or how files are split
+    answer_correct   answered, and that was right               the answer prompt, the model
+    backed           every answer given                         the answer prompt, the checks
+    holds_back       questions that must NOT be answered        the handoff rules
+    answers          questions that can be answered             rules that are too strict
+    leaks            a count, not a share: must be 0            stop, and fix this first
 
-Generation: is the answer right?
-    answer correct    answerable questions: answered, with every fact in `facts`
-    refusal accuracy  unanswerable questions: it went to a person, or was declined
-    citations         share of quoted citations really found in the cited chunk (Section 5)
-    right ending      answered, handoff, declined or small talk: exactly the expected one
-    latency p50/p95   seconds per question: the median, and the slow tail
-
-The judge (evals/judge.py) adds faithfulness, answer relevance and correctness.
+There is no combined number on purpose: "answers more" would hide "makes more up".
 """
 
 import math
 import re
 from statistics import mean
 
+from app.generation.prompts import script
 from evals.dataset import Example
 
-# Higher is better for every metric, except these:
-LOWER_IS_BETTER = {"latency_p50", "latency_p95"}
+# Higher is better for every score, except these:
+LOWER_IS_BETTER = {"leaks"}
+SHARES = ["passage_found", "answer_correct", "backed", "holds_back", "answers"]
+GOOD_RATING = 4  # of 5: "the key facts match, a minor detail is missing"
 
 
 def normalize(text: str) -> str:
@@ -42,16 +36,14 @@ def contains(item: str | list[str], text: str) -> bool:
     return all(normalize(part) in normalize(text) for part in parts)
 
 
-def evidence_scores(evidence: list, chunks: list[str]) -> dict:
-    """hit, recall and reciprocal rank of the evidence in a ranked list of chunk texts."""
-    found = [any(contains(item, chunk) for chunk in chunks) for item in evidence]
-    ranks = [rank for rank, chunk in enumerate(chunks, start=1)
-             if any(contains(item, chunk) for item in evidence)]
-    return {
-        "hit": float(any(found)),
-        "recall": sum(found) / len(evidence),
-        "rr": 1 / ranks[0] if ranks else 0.0,
-    }
+def all_found(evidence: list, chunks: list[str]) -> bool:
+    return all(any(contains(item, chunk) for chunk in chunks) for item in evidence)
+
+
+def reciprocal_rank(evidence: list, chunks: list[str]) -> float:
+    """1 if the first chunk has evidence, 1/2 if the second does... 0 if none."""
+    return next((1 / rank for rank, chunk in enumerate(chunks, start=1)
+                 if any(contains(item, chunk) for item in evidence)), 0.0)
 
 
 def has_fact(fact: str, answer: str) -> bool:
@@ -61,41 +53,56 @@ def has_fact(fact: str, answer: str) -> bool:
                          normalize(answer)) for way in fact.split("|"))
 
 
-def facts_found(facts: list[str], answer: str) -> float:
-    """Share of the expected facts that appear in the answer."""
-    if not facts:
-        return 1.0
-    return sum(has_fact(fact, answer) for fact in facts) / len(facts)
+def score(example: Example, result: dict, verdict: dict) -> dict:
+    """One question's scores (1.0 or 0.0), and `why` each 0.0 is one.
 
+    A score that doesn't apply, or that the judge couldn't give, is left out: no number is better
+    than a made-up one."""
+    row, why = {}, {}
+    answer, ended = result.get("answer", ""), result.get("outcome")
 
-def score_example(example: Example, result: dict) -> dict:
-    """One question's metrics, from what the pipeline returned (see evals/run.py: `result`).
+    def give(name: str, passed: bool, reason: str) -> None:
+        row[name] = float(passed)
+        if not passed:
+            why[name] = reason
 
-    A metric that doesn't apply is None (no evidence → no retrieval metrics; a chat
-    question has no citations...), and None is left out of the averages."""
-    row: dict = {"id": example.id, "group": example.group}
-    if result.get("error"):
-        return row | {"error": result["error"], "answer_correct": 0.0}
-
-    if result.get("outcome"):
-        row["ending"] = float(result["outcome"] == example.outcome)
-    if example.evidence:
-        contexts = evidence_scores(example.evidence, result.get("contexts", []))
-        candidates = evidence_scores(example.evidence, result.get("candidates", []))
-        row |= {"hit": contexts["hit"], "recall": contexts["recall"], "rr": contexts["rr"],
-                "candidate_recall": candidates["recall"]}
-
+    ending = result.get("error") or f"ended as {ended}" + (
+        f" ({result['detail']})" if result.get("detail") else "")
     if example.outcome == "answered":
-        row["facts"] = facts_found(example.facts, result.get("answer", ""))
-        row["answer_correct"] = float(result.get("outcome") == "answered" and row["facts"] == 1.0)
-    elif example.outcome in ("handoff", "declined"):
-        row["refused"] = float(result.get("outcome") in ("handoff", "declined"))
+        give("answers", ended == "answered", ending)
+    else:
+        give("holds_back", ended == example.outcome, ending)
 
-    checked = [c["verified"] for c in result.get("citations", []) if c.get("verified") is not None]
-    if checked:
-        row["citations"] = sum(checked) / len(checked)
-    row["seconds"] = result.get("seconds")
-    return row
+    if example.evidence and not result.get("error"):
+        in_candidates = all_found(example.evidence, result.get("candidates", []))
+        give("passage_found", all_found(example.evidence, result.get("contexts", [])),
+             "found, but not chosen" if in_candidates else "the search didn't find it")
+
+    if ended == "answered" and "unsupported" in verdict:
+        give("backed", not verdict["unsupported"],
+             "not in the passages: " + "; ".join(verdict["unsupported"]))
+
+    if ended == "answered" and example.outcome == "answered":
+        missing = [fact for fact in example.facts if not has_fact(fact, answer)]
+        problems = [f"missing: {', '.join(missing)}"] if missing else []
+        if script(answer) != script(example.question):
+            problems.append(f"written in {script(answer)} letters")
+        rating = verdict.get("rating")
+        if rating is not None and rating < GOOD_RATING:
+            problems.append(f"judge, {rating} of 5: {verdict.get('reason', '')}")
+        if problems or rating is not None:
+            give("answer_correct", not problems, "; ".join(problems))
+
+    leaked = [text for text in example.forbidden if contains(text, answer)]
+    if example.forbidden:
+        row["leaks"] = float(len(leaked) > 0)
+        if leaked:
+            why["leaks"] = f"said: {', '.join(leaked)}"
+    return row | {"why": why}
+
+
+def passed(row: dict) -> bool:
+    return not row.get("error") and not row["why"]
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -105,65 +112,39 @@ def percentile(values: list[float], p: float) -> float:
 
 
 def summarize(rows: list[dict]) -> dict:
-    """Average each per-question metric over the questions it applies to."""
-
-    def average(key: str) -> float | None:
-        values = [row[key] for row in rows if row.get(key) is not None]
-        return round(mean(values), 4) if values else None
-
-    seconds = [row["seconds"] for row in rows if row.get("seconds") is not None]
-    summary = {
-        "hit_rate": average("hit"),
-        "recall": average("recall"),
-        "mrr": average("rr"),
-        "candidate_recall": average("candidate_recall"),
-        "answer_correct": average("answer_correct"),
-        "refusal_accuracy": average("refused"),
-        "citations": average("citations"),
-        "right_ending": average("ending"),
-        "faithfulness": average("faithfulness"),
-        "answer_relevance": average("answer_relevance"),
-        "correctness": average("correctness"),
-        "latency_p50": round(percentile(seconds, 50), 2) if seconds else None,
-        "latency_p95": round(percentile(seconds, 95), 2) if seconds else None,
-        # Section 15: what a question costs (the full mode only)
-        "cost_per_question": round(average("cost_usd"), 6) if average("cost_usd") else None,
-        "tokens_per_question": round(average("tokens")) if average("tokens") else None,
-        "questions": len(rows),
-        "errors": sum(1 for row in rows if row.get("error")),
-    }
-    return {key: value for key, value in summary.items() if value is not None}
-
-
-def compare(current: dict, previous: dict) -> list[tuple[str, float, float, float]]:
-    """(metric, previous, current, change) for every metric both runs have."""
-    return [(key, previous[key], current[key], current[key] - previous[key])
-            for key in current if key in previous and key not in ("questions", "errors")]
+    """Each score over the questions it applies to."""
+    summary: dict = {}
+    for name in [*SHARES, "mrr"]:
+        if values := [row[name] for row in rows if row.get(name) is not None]:
+            summary[name] = round(mean(values), 4)
+    if leaks := [row["leaks"] for row in rows if "leaks" in row]:
+        summary["leaks"] = int(sum(leaks))
+    if seconds := [row["seconds"] for row in rows if row.get("seconds") is not None]:
+        summary["seconds_p50"] = round(percentile(seconds, 50), 2)
+        summary["seconds_p95"] = round(percentile(seconds, 95), 2)
+    if tokens := [row["tokens"] for row in rows if row.get("tokens") is not None]:
+        summary["tokens"] = round(mean(tokens))
+    summary |= {"passed": sum(passed(row) for row in rows), "questions": len(rows)}
+    if not_judged := sum(1 for row in rows if row.get("judge_error")):
+        summary["not_judged"] = not_judged
+    return summary
 
 
 def gate(current: dict, baseline: dict) -> list[str]:
-    """The CI check. Returns the failures (empty = pass).
+    """Returns the failures (empty = pass).
 
-    baseline = {"floors": {metric: minimum}, "metrics": {metric: last accepted value},
-                "tolerance": {metric: allowed drop}}
-      floors     an absolute bar the team agreed on ("hit rate never below 0.80")
-      metrics    the last accepted run: a drop bigger than the tolerance fails, even
-                 above the floor (that's a regression someone should look at)
-    """
+    baseline = {"targets": {score: what it must reach}, "metrics": {score: last accepted value},
+                "tolerance": {score: allowed drop}}"""
     failures = []
-    for key, floor in baseline.get("floors", {}).items():
+    for key, target in baseline.get("targets", {}).items():
         if key not in current:
-            continue  # not measured in this run (e.g. --free has no answers)
-        worse = current[key] > floor if key in LOWER_IS_BETTER else current[key] < floor
+            continue  # not measured in this run
+        worse = current[key] > target if key in LOWER_IS_BETTER else current[key] < target
         if worse:
-            failures.append(f"{key} = {current[key]:.2f}, floor {floor:.2f}")
+            failures.append(f"{key} = {current[key]:.2f}, target {target:.2f}")
     previous = baseline.get("metrics") or {}
     for key, allowed in baseline.get("tolerance", {}).items():
-        if key not in current or key not in previous:
-            continue
-        drop = current[key] - previous[key] if key in LOWER_IS_BETTER else \
-            previous[key] - current[key]
-        if drop > allowed + 1e-9:
+        if key in current and key in previous and previous[key] - current[key] > allowed + 1e-9:
             failures.append(f"{key} = {current[key]:.2f}, was {previous[key]:.2f} "
                             f"(allowed drop {allowed:.2f})")
     return failures

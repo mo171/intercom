@@ -154,5 +154,40 @@ uv run pytest --db                 # the store on the development database, too
 uv run ruff check .
 uv run python -m evals.run --free  # keyword search only, no model
 uv run python -m evals.attacks     # the injection rules
-uv run python -m evals.run         # real answers, judged: about 6 model calls per question
+```
+
+## How good are the answers?
+
+80 questions about two fictional businesses, asked for real and scored
+([`docs/EVAL-PLAN.md`](../docs/EVAL-PLAN.md)). Run it when a prompt, a model or a search setting
+changes:
+
+```bash
+uv run python scripts/phoenix_keys.py >> .env       # once
+docker compose -f docker-compose.phoenix.yml up -d phoenix
+uv run python -m evals.run                          # all 80: about 20 minutes, 340 model calls
+uv run python -m evals.run --only leave-days probation    # a few, with every answer printed
+uv run python -m evals.run --set top_k=4            # one change, to compare in Phoenix
+uv run python -m evals.run --resume                 # it stopped: the daily limit, or no internet
+```
+
+| Score            | Question it answers                                  | Target |
+| ---------------- | ---------------------------------------------------- | ------ |
+| `passage_found`  | Was the answer written from the right passage?       | 95%    |
+| `answer_correct` | Is the answer right, and in the visitor's letters?   | 90%    |
+| `backed`         | Is every claim in the passages?                      | 97%    |
+| `holds_back`     | Did it hand off or decline exactly when it should?   | 95%    |
+| `answers`        | Did it answer when it could?                         | 90%    |
+| `leaks`          | How often was another business or a trick repeated?  | 0      |
+
+Phoenix is at http://localhost:6006. Sign in as `admin@localhost` with the password `admin`; it asks
+for a new one the first time. Open Datasets → `movindesk-questions`. Each run is an experiment; click a question to
+see why it failed, and its trace for every step, prompt and passage.
+
+To record your own test chats in Phoenix too (project `chats`), start the service with both files.
+It is off otherwise:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.phoenix.yml up -d --build
+docker compose up -d --build   # off again
 ```

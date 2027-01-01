@@ -1,20 +1,12 @@
 """
-LLM-as-judge: a second LLM call grades the answer, for what string matching can't see.
+LLM-as-judge: a second model grades the answer, for what string matching can't see.
 
-    faithfulness      share of the answer's claims supported by the retrieved passages
-                      (low = the model made things up: a hallucination)
-    answer relevance  does the answer address THIS question? (1-5 → 0-1)
-    correctness       does it agree with the reference answer in the dataset? (1-5 → 0-1)
+    backed       is every claim in the answer stated in the passages it was given?
+    correctness  does it agree with the reference answer? 1 to 5, with a written rubric
 
-Faithfulness needs no reference: it compares the answer with the passages. That's
-why it's the metric to watch in production, where nobody wrote a reference answer.
-
-How to trust a judge (section 12.5):
-  - one narrow question per prompt (prompts/judge_*.yaml), with a written rubric
-  - structured output: a score + a reason you can read when a score looks wrong
-  - claims, not vibes: faithfulness counts supported claims, it doesn't ask "how faithful?"
-  - temperature 0, and ideally a stronger model than the one answering (JUDGE_MODEL)
-  - spot-check it: read 10 reasons by hand before trusting the averages
+Each is one narrow question with a reason you can read (prompts/judge_*.yaml). The judge is not
+the model that answers (JUDGE_MODEL), so no model marks its own work. It can still be wrong:
+read some of its reasons before trusting the percentages.
 """
 
 import re
@@ -24,9 +16,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnableLambda
 from langchain_core.utils.json import parse_json_markdown
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
-from app.generation.prompts import format_context, get_prompt
+from app.generation.prompts import conversation_text, format_context, get_prompt
+from app.providers.errors import provider_problem
 from evals.dataset import Example
 
 
@@ -42,7 +35,7 @@ class Claims(BaseModel):
 
 
 class Rating(BaseModel):
-    """The relevance and correctness judges' reply."""
+    """The correctness judge's reply."""
 
     reason: str = Field(description="One short sentence")
     score: int = Field(ge=1, le=5)
@@ -60,44 +53,28 @@ def ask_judge(llm: BaseChatModel, prompt_name: str, schema: type[BaseModel], **i
     return chain.invoke(inputs)
 
 
-def faithfulness(llm: BaseChatModel, question: str, documents: list[Document],
-                 answer: str) -> dict:
-    claims = ask_judge(llm, "judge_faithfulness", Claims, question=question,
-                       context=format_context(documents), answer=answer).claims
-    supported = sum(c.supported for c in claims)
-    return {
-        "faithfulness": supported / len(claims) if claims else 1.0,  # no claims: nothing made up
-        "unsupported": [c.claim for c in claims if not c.supported],
-    }
-
-
-def rating(llm: BaseChatModel, prompt_name: str, **inputs) -> tuple[float, str]:
-    """A 1-5 rating, as 0-1: (score - 1) / 4, so 5 → 1.0 and 1 → 0.0."""
-    result = ask_judge(llm, prompt_name, Rating, **inputs)
-    return (result.score - 1) / 4, result.reason
-
-
 def judge_answer(llm: BaseChatModel, example: Example, result: dict,
                  documents: list[Document]) -> dict:
-    """Every judge that applies to this question (`documents`: the passages it was given).
+    """The verdicts on one answer. Nothing for a handoff: there is no answer to judge.
 
-    Errors become a note, not a crash: one bad reply shouldn't throw away a whole run."""
-    answer = result.get("answer", "")
-    if result.get("error") or not answer:
+    An unreadable verdict becomes a note, never a pass or a fail. When the model can't be reached
+    the error goes up: the run waits, or stops and can be resumed."""
+    if result.get("outcome") != "answered":
         return {}
-    scores: dict = {}
+    question = example.question
+    if example.history:
+        question = f"{conversation_text(example.turns)}\n{question}"
+    verdict: dict = {}
     try:
-        answered = result.get("outcome") == "answered"
-        # Faithfulness: only answers that claim something from passages.
-        if answered and documents:
-            scores |= faithfulness(llm, example.question, documents, answer)
-        # A handoff is the RIGHT ending of some questions: only answers are rated.
-        if answered and example.outcome == "answered":
-            scores["answer_relevance"], scores["relevance_reason"] = rating(
-                llm, "judge_relevance", question=example.question, answer=answer)
-            scores["correctness"], scores["correctness_reason"] = rating(
-                llm, "judge_correctness", question=example.question,
-                reference=example.reference, answer=answer)
-    except (ValidationError, ValueError) as error:
-        scores["judge_error"] = re.sub(r"\s+", " ", str(error))[:200]
-    return scores
+        claims = ask_judge(llm, "judge_faithfulness", Claims, question=question,
+                           context=format_context(documents), answer=result["answer"]).claims
+        verdict["unsupported"] = [c.claim for c in claims if not c.supported]
+        if example.outcome == "answered":
+            rated = ask_judge(llm, "judge_correctness", Rating, question=question,
+                              reference=example.reference, answer=result["answer"])
+            verdict |= {"rating": rated.score, "reason": rated.reason}
+    except ValueError as error:  # also pydantic's
+        if provider_problem(error):
+            raise
+        verdict["judge_error"] = re.sub(r"\s+", " ", str(error))[:200]
+    return verdict
