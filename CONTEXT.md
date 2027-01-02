@@ -129,3 +129,5 @@ _Avoid_: Suggested reply, AI draft
 **Usage ledger**:
 The app's own record of billable events, one row per visitor message the agent answers. Only AI replies that finished successfully count. It is the source for what is reported to billing.
 _Avoid_: Usage log, meter, counter
+
+further we will be wroking on v2 and then v3 would be a big feature or a new product on its own in Movins Desk
